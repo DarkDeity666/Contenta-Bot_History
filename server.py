@@ -123,6 +123,7 @@ async def api_create_custom_script(request):
         duration = data.get("duration", "viral_35s")
         seamless_loop = data.get("seamless_loop", True)
         hook_type = data.get("hook_type", "paradox")
+        voice_preset = data.get("voice_preset", "kokoro_studio")
         
         if not topic:
             return web.json_response({"success": False, "error": "Please provide a story topic or loophole!"})
@@ -135,7 +136,8 @@ async def api_create_custom_script(request):
                 style=style,
                 duration=duration,
                 seamless_loop=seamless_loop,
-                hook_type=hook_type
+                hook_type=hook_type,
+                voice_preset=voice_preset
             )
         )
         
@@ -423,6 +425,7 @@ async def api_render_generate(request):
     try:
         data = await request.json()
         script_id = data.get("script_id")
+        voice_preset = data.get("voice_preset")
         
         # Find matching script
         script = next((s for s in cached_scripts if s.get("id") == script_id), None)
@@ -436,7 +439,7 @@ async def api_render_generate(request):
         loop = asyncio.get_event_loop()
         out_file = await loop.run_in_executor(
             None,
-            lambda: story_director.render_script_video(script)
+            lambda: story_director.render_script_video(script, voice_preset=voice_preset)
         )
         
         if out_file and os.path.exists(out_file):

@@ -304,6 +304,7 @@ function initDirectStoryStudio() {
   const btnCreateViralScript = document.getElementById('btnCreateViralScript');
   const directStorySpinner = document.getElementById('directStorySpinner');
   const pacingSelect = document.getElementById('pacingSelect');
+  const voicePresetSelect = document.getElementById('voicePresetSelect');
   const checkSeamlessLoop = document.getElementById('checkSeamlessLoop');
   const checkPunchlineHook = document.getElementById('checkPunchlineHook');
   const presetChips = document.querySelectorAll('.preset-chip');
@@ -361,7 +362,8 @@ function initDirectStoryStudio() {
           style: selectedStyle,
           duration: pacingSelect ? pacingSelect.value : 'viral_35s',
           seamless_loop: checkSeamlessLoop ? checkSeamlessLoop.checked : true,
-          hook_type: checkPunchlineHook && checkPunchlineHook.checked ? 'paradox' : 'standard'
+          hook_type: checkPunchlineHook && checkPunchlineHook.checked ? 'paradox' : 'standard',
+          voice_preset: voicePresetSelect ? voicePresetSelect.value : 'kokoro_studio'
         };
 
         const res = await safeFetchJson('/api/scripts/create-custom', {
@@ -423,7 +425,10 @@ function initDirectStoryStudio() {
         const res = await safeFetchJson('/api/videos/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ script_id: currentGeneratedScript.id })
+          body: JSON.stringify({
+            script_id: currentGeneratedScript.id,
+            voice_preset: voicePresetSelect ? voicePresetSelect.value : (currentGeneratedScript.voice_preset || 'kokoro_studio')
+          })
         });
 
         if (res.success) {

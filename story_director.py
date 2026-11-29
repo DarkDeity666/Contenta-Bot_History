@@ -61,7 +61,8 @@ def synthesize_viral_script(
     style: str = "tall_tale_3d",
     duration: str = "viral_35s",
     seamless_loop: bool = True,
-    hook_type: str = "paradox"
+    hook_type: str = "paradox",
+    voice_preset: str = "kokoro_studio"
 ) -> Dict[str, Any]:
     """Generates a high-retention 6-beat screenplay matching the viral guide."""
     clean_topic = topic.strip()
@@ -89,12 +90,16 @@ def synthesize_viral_script(
                 }
             )
             data = json.loads(response.text)
-            return format_script_object(clean_topic, data, style, duration)
+            res = format_script_object(clean_topic, data, style, duration)
+            res["voice_preset"] = voice_preset
+            return res
         except Exception as e:
             print(f"[!] Gemini generation notice: {e}, falling back to local synthesizer...")
 
     # 2. High-Retention Local Offline Procedural Narrative Synthesizer ($0 cost)
-    return synthesize_local_procedural_script(clean_topic, style, duration, seamless_loop, hook_type)
+    res = synthesize_local_procedural_script(clean_topic, style, duration, seamless_loop, hook_type)
+    res["voice_preset"] = voice_preset
+    return res
 
 def synthesize_local_procedural_script(
     topic: str,
@@ -261,24 +266,29 @@ def format_script_object(topic: str, data: Dict[str, Any], style: str, duration:
                           f"#History #Shorts #HistoricalFacts #DidYouKnow #UntoldHistory #Documentary"
     }
 
-def render_script_video(script: Dict[str, Any]) -> str:
+def render_script_video(script: Dict[str, Any], voice_preset: Optional[str] = None) -> str:
     """
     Executes the unified Nafay + claude-animated-shorts production pipeline:
-    1. Kokoro v1.0 local studio voiceover + Faster-Whisper word-level timestamps
+    1. Polished Kokoro v1.0 / Neural voiceover + Faster-Whisper word timestamps & beat timings
     2. Procedural music & Foley SFX synthesized & mastered to -15 LUFS
-    3. Blender 4.2 EEVEE-Next 3D Toon World + toon_cast.py 2D bean-head characters
+    3. Blender 4.2 EEVEE-Next 3D Toon World (1080x1920 30fps, Two-Tone, Compositor Ink, Lip-Sync)
     4. Exact Whisper-synced bold kinetic captions & final H.264 1080x1920 mux
     """
     script_id = script.get("id", "custom_short")
+    vp = voice_preset or script.get("voice_preset") or "kokoro_studio"
     narration = script.get("full_narration") or (
         f"{script.get('hook', '')} {script.get('setting', '')} {script.get('escalation', '')} {script.get('pivot', '')} {script.get('payoff', '')}"
     )
 
-    # 1. Kokoro Voice + Whisper Subtitles + Procedural Music/Foley (-15 LUFS Mix)
-    mix_wav, ass_path, duration, words = audio_studio.produce_studio_audio_and_subtitles(script, narration, script_id)
+    # 1. Studio Voice + Whisper Subtitles + Procedural Music/Foley (-15 LUFS Mix)
+    mix_wav, ass_path, duration, words, beat_timings = audio_studio.produce_studio_audio_and_subtitles(
+        script, narration, script_id, voice_preset=vp
+    )
 
     # 2. Render 3D Toon World Animation in Blender 4.2 EEVEE-Next
-    raw_video = blender_toon_world.render_blender_toon_world(script, duration)
+    raw_video = blender_toon_world.render_blender_toon_world(
+        script, duration, words=words, beat_timings=beat_timings
+    )
     if not raw_video or not os.path.exists(raw_video):
         print("[!] Blender 3D Toon render failed to produce raw video.")
         return ""
