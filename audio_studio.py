@@ -398,6 +398,7 @@ def build_whisper_ass_subtitles(words: List[Dict[str, Any]], fallback_text: str,
         "spotlights", "radio", "volksempfänger", "volksempfanger", "voice", "fear",
         "warning", "theater", "repetition", "cheered", "one", "cheap", "secret",
         "obey", "powerless", "thirty", "gold", "death", "banished", "old", "age",
+        "wheelbarrows", "bread", "schoolbooks", "obedience", "chains", "crime",
     }
 
     def fmt(s: float) -> str:
