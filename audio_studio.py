@@ -58,6 +58,20 @@ _PRONUNCIATION_MAP = [
     (r"\bGoebbels\b", "Ger-buhls"),
     (r"\bBrantôme\b", "Brahn-tome"),
     (r"\bstrychnine\b", "strik-nine"),
+    (r"\bCleopatra VII\b", "Cleopatra the Seventh"),
+    (r"\bPtolemaic\b", "Tahl-uh-may-ik"),
+    (r"\bKhufu\b", "Koo-foo"),
+    (r"\bBCE\b", "B C E"),
+    (r"\bTunguska\b", "Tun-goose-kuh"),
+    (r"\bGjermundbu\b", "Yehr-mund-boo"),
+    (r"\bLyme Regis\b", "Lime Ree-jiss"),
+    (r"\bichthyosaur\b", "ik-thee-uh-sor"),
+    (r"\bplesiosaur\b", "plee-see-uh-sor"),
+    (r"\bAntikythera\b", "An-tih-kih-thee-ruh"),
+    (r"\bBazalgette\b", "Bahz-uhl-jet"),
+    (r"\bTenochtitlan\b", "Teh-noch-teet-lahn"),
+    (r"\bMexica\b", "Meh-shee-kah"),
+    (r"\bTexcoco\b", "Tehs-ko-ko"),
 ]
 
 
@@ -232,7 +246,7 @@ def _crossfade_concat(segments: List[np.ndarray], fade_samples: int) -> np.ndarr
     return out
 
 
-def synthesize_voice(text: str, wav_48k_path: str, voice_preset: str = "kokoro_studio") -> float:
+def synthesize_voice(text: str, wav_48k_path: str, voice_preset: str = "kokoro_studio", speed_override: float = None) -> float:
     """Synthesizes studio-grade narration using selected preset, applies broadcast DSP, and writes 48kHz WAV."""
     preset = VOICE_PRESETS.get(voice_preset, VOICE_PRESETS["kokoro_studio"])
     tts_text = prepare_tts_text(text)
@@ -274,7 +288,8 @@ def synthesize_voice(text: str, wav_48k_path: str, voice_preset: str = "kokoro_s
         parts = []
         gap_s = np.zeros(int(0.085 * sr_in), dtype=np.float64)
         for idx, sent in enumerate(sentences):
-            seg, sr_in = k.create(sent, voice=style_vec, speed=preset.get("speed", 1.14), lang="en-us", sentence_pause=0.10, clause_pause=0.04)
+            sp = speed_override if speed_override else preset.get("speed", 1.14)
+            seg, sr_in = k.create(sent, voice=style_vec, speed=sp, lang="en-us", sentence_pause=0.10, clause_pause=0.04)
             seg = trim_long_gaps(np.asarray(seg, dtype=np.float64), sr_in, max_gap_s=0.18, target_gap_s=0.10)
             parts.append(seg)
             if idx < len(sentences) - 1:
@@ -399,6 +414,16 @@ def build_whisper_ass_subtitles(words: List[Dict[str, Any]], fallback_text: str,
         "warning", "theater", "repetition", "cheered", "one", "cheap", "secret",
         "obey", "powerless", "thirty", "gold", "death", "banished", "old", "age",
         "wheelbarrows", "bread", "schoolbooks", "obedience", "chains", "crime",
+        "cleopatra", "pyramid", "pyramids", "moon", "1969", "4500", "khufu", "history",
+        "siberia", "crater", "asteroid", "fireball", "shockwave", "1908", "tunguska",
+        "molasses", "23", "21", "1919", "boston", "tsunami", "flood", "smell",
+        "viking", "vikings", "horned", "helmet", "helmets", "opera", "horns",
+        "ichthyosaur", "fossil", "fossils", "200", "mary", "anning", "five", "12",
+        "1904", "marathon", "disqualified", "car", "strychnine", "brandy", "32",
+        "antikythera", "shipwreck", "gears", "eclipses", "2000", "calculator",
+        "concrete", "roman", "lime", "cracks", "2023", "repair", "water",
+        "1858", "stink", "thames", "parliament", "sewers", "cholera", "bazalgette",
+        "oxford", "1096", "1325", "tenochtitlan", "aztec", "cactus", "eagle",
     }
 
     def fmt(s: float) -> str:
@@ -419,8 +444,8 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Impact,80,&H00FFFFFF,&H000000FF,&H00120B16,&H90000000,-1,0,0,0,100,100,1,0,1,6,2,2,48,48,550,1
-Style: PunchlineYellow,Impact,88,&H0038D8FF,&H000000FF,&H00120B16,&H90000000,-1,0,0,0,100,100,1,0,1,7,2,2,48,48,545,1
+Style: Default,Impact,80,&H00FFFFFF,&H000000FF,&H00120B16,&H90000000,-1,0,0,0,100,100,1,0,1,6,2,2,48,48,305,1
+Style: PunchlineYellow,Impact,88,&H0038D8FF,&H000000FF,&H00120B16,&H90000000,-1,0,0,0,100,100,1,0,1,7,2,2,48,48,300,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -612,7 +637,7 @@ def produce_studio_audio_and_subtitles(
 
     preset_label = VOICE_PRESETS.get(voice_preset, VOICE_PRESETS["kokoro_studio"])["label"]
     print(f"[*] Generating studio voiceover ({preset_label}) for '{script.get('title')}'...")
-    dur = synthesize_voice(narration, voice_wav, voice_preset=voice_preset)
+    dur = synthesize_voice(narration, voice_wav, voice_preset=voice_preset, speed_override=script.get("narration_speed"))
 
     print("[*] Running Whisper word-level alignment + script spell repair...")
     words = extract_whisper_words(voice_wav, script_text=narration)

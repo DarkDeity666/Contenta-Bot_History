@@ -22,6 +22,7 @@ from typing import Dict, Any, List, Tuple
 from PIL import Image, ImageDraw, ImageFont
 from config import BASE_DIR, OUTPUT_DIR, ASSETS_DIR
 import toon_cast
+import topic_scenes
 
 BLENDER_EXE = r"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe"
 
@@ -324,6 +325,19 @@ def generate_painted_textures(tex_dir: str) -> Dict[str, str]:
     _make_blob_tex(blob_path)
     paths["blob"] = blob_path
 
+    # Pre-baked smooth Vignette texture (eliminates 0.7s/frame CPU Blur in Blender compositor!)
+    vig_path = os.path.join(tex_dir, "vig_1080x1920.png")
+    if not os.path.exists(vig_path):
+        from PIL import ImageFilter
+        VW, VH = 270, 480
+        v_mask = Image.new("L", (VW, VH), 0)
+        ImageDraw.Draw(v_mask).ellipse([int(VW * 0.04), int(VH * 0.04), int(VW * 0.96), int(VH * 0.96)], fill=255)
+        v_mask = v_mask.filter(ImageFilter.GaussianBlur(radius=46))
+        out_v = Image.new("RGB", (VW, VH), (216, 212, 224))
+        out_v.paste(Image.new("RGB", (VW, VH), (255, 255, 255)), mask=v_mask)
+        out_v.resize((1080, 1920), Image.Resampling.BILINEAR).save(vig_path)
+    paths["vignette"] = vig_path
+
     for fxk in ("burst", "wave", "shock", "note", "dollar", "question"):
         fp = os.path.join(tex_dir, f"fx_{fxk}.png")
         toon_cast.render_fx_card(fp, fxk)
@@ -366,18 +380,23 @@ def prepare_cast_sprites(cast_dir: str, topic_type: str) -> Dict[str, Any]:
         mom_kw = dict(jacket="#7a4c6e", pants="#343038", hat="hair_bob", facing=-1, seed=19)
         kid_kw = dict(jacket="#d9843b", pants="#395285", hat="cap", build="kid", facing=1, seed=21)
 
-    # Lead Speaker: rich lip-sync + dynamic emotional states (stern -> shout/fist -> point angry -> scheming -> blink)
+    # Lead Speaker: TWO steady pose banks (no 1-frame arm/head strobing!)
     lead_base_prop = sp_kw.get("prop") or "mic"
     lead_no_prop = {k: v for k, v in sp_kw.items() if k != "prop"}
     sprites["lead"] = {
-        "closed":     toon_cast.render_character_card(os.path.join(cast_dir, "lead_closed.png"), expr="stern", mouth_override="dash", prop=lead_base_prop, **lead_no_prop),
-        "talk_s":     toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_s.png"), expr="stern", mouth_override="talk_small", prop=lead_base_prop, **lead_no_prop),
-        "talk_o":     toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_o.png"), expr="stern", mouth_override="talk_o", prop=lead_base_prop, **lead_no_prop),
-        "talk_w":     toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_w.png"), expr="angry", mouth_override="talk_wide", pose="point_up", **lead_no_prop),
-        "talk_shout": toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_shout.png"), expr="shout", mouth_override="talk_shout", pose="fist_raise", head_tilt=-4.0, **lead_no_prop),
-        "scheming":   toon_cast.render_character_card(os.path.join(cast_dir, "lead_scheming.png"), expr="scheming", pose="hand_on_hip", **lead_no_prop),
-        "half_blink": toon_cast.render_character_card(os.path.join(cast_dir, "lead_hblink.png"), expr="stern", half_blink=True, mouth_override="dash", prop=lead_base_prop, **lead_no_prop),
-        "blink":      toon_cast.render_character_card(os.path.join(cast_dir, "lead_blink.png"), expr="stern", blink=True, mouth_override="dash", prop=lead_base_prop, **lead_no_prop),
+        "closed":       toon_cast.render_character_card(os.path.join(cast_dir, "lead_closed.png"),       expr="stern", mouth_override="dash",       prop=lead_base_prop, **lead_no_prop),
+        "talk_s":       toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_s.png"),       expr="stern", mouth_override="talk_small", prop=lead_base_prop, **lead_no_prop),
+        "talk_o":       toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_o.png"),       expr="stern", mouth_override="talk_o",     prop=lead_base_prop, **lead_no_prop),
+        "talk_w":       toon_cast.render_character_card(os.path.join(cast_dir, "lead_talk_w.png"),       expr="stern", mouth_override="talk_wide",  prop=lead_base_prop, **lead_no_prop),
+        "half_blink":   toon_cast.render_character_card(os.path.join(cast_dir, "lead_hblink.png"),       expr="stern", half_blink=True, mouth_override="dash", prop=lead_base_prop, **lead_no_prop),
+        "blink":        toon_cast.render_character_card(os.path.join(cast_dir, "lead_blink.png"),        expr="stern", blink=True,      mouth_override="dash", prop=lead_base_prop, **lead_no_prop),
+        "rally_closed": toon_cast.render_character_card(os.path.join(cast_dir, "lead_rally_closed.png"), expr="shout", mouth_override="dash",       pose="fist_raise", head_tilt=-3.0, **lead_no_prop),
+        "rally_s":      toon_cast.render_character_card(os.path.join(cast_dir, "lead_rally_s.png"),      expr="shout", mouth_override="talk_small", pose="fist_raise", head_tilt=-3.0, **lead_no_prop),
+        "rally_o":      toon_cast.render_character_card(os.path.join(cast_dir, "lead_rally_o.png"),      expr="shout", mouth_override="talk_o",     pose="fist_raise", head_tilt=-3.0, **lead_no_prop),
+        "rally_w":      toon_cast.render_character_card(os.path.join(cast_dir, "lead_rally_w.png"),      expr="shout", mouth_override="talk_shout", pose="fist_raise", head_tilt=-3.0, **lead_no_prop),
+        "rally_hblink": toon_cast.render_character_card(os.path.join(cast_dir, "lead_rally_hblink.png"), expr="shout", half_blink=True, mouth_override="dash", pose="fist_raise", head_tilt=-3.0, **lead_no_prop),
+        "rally_blink":  toon_cast.render_character_card(os.path.join(cast_dir, "lead_rally_blink.png"),  expr="shout", blink=True,      mouth_override="dash", pose="fist_raise", head_tilt=-3.0, **lead_no_prop),
+        "scheming":     toon_cast.render_character_card(os.path.join(cast_dir, "lead_scheming.png"),     expr="scheming", pose="hand_on_hip", **lead_no_prop),
     }
 
     # Citizen 1 (Hook/Crisis/Crowd): switches dynamically across beats (shock -> pained/despair -> cheer -> dazed!)
@@ -448,7 +467,7 @@ def _build_word_talk_frames(words: List[Dict[str, Any]], total_frames: int, fps:
         for f in range(f0, f1 + 1):
             phase = (f - f0) % 6
             if is_emph:
-                states[f] = "talk_shout" if phase in (1, 2, 4) else ("talk_o" if has_o and phase == 3 else "talk_w")
+                states[f] = "talk_w" if phase in (1, 2, 4) else ("talk_o" if has_o and phase == 3 else "talk_s")
             elif has_o and phase in (2, 5):
                 states[f] = "talk_o"
             else:
@@ -465,9 +484,12 @@ def render_blender_toon_world(
     """Builds and renders the detailed Show-Don't-Tell 3D toon world in Blender 4.2 EEVEE-Next @ 1080x1920 30fps."""
     script_id = script.get("id", "custom_short")
     style = script.get("style", "tall_tale_3d")
+    topic_key = (script.get("topic_key") or "").strip()
     full_text = (script.get("title", "") + " " + script.get("full_narration", "")).lower()
 
-    if any(k in full_text for k in ["hitler", "1933", "weimar", "propaganda", "volksempf"]):
+    if topic_key:
+        topic_type = topic_key
+    elif any(k in full_text for k in ["hitler", "1933", "weimar", "propaganda", "volksempf"]):
         topic_type = "hitler"
     elif "bank" in full_text and ("$1" in full_text or "dollar" in full_text):
         topic_type = "bank"
@@ -481,7 +503,12 @@ def render_blender_toon_world(
     tex_dir = os.path.abspath(os.path.join(str(ASSETS_DIR), "toon_textures"))
     cast_dir = os.path.abspath(os.path.join(str(ASSETS_DIR), f"cast_{script_id}"))
     textures = generate_painted_textures(tex_dir)
-    sprites = prepare_cast_sprites(cast_dir, topic_type)
+    if topic_key:
+        topic_signs = topic_scenes.prepare_topic_signs(os.path.join(tex_dir, f"signs_{topic_key}"), topic_key)
+        sprites = topic_scenes.prepare_topic_cast(cast_dir, topic_key)
+    else:
+        topic_signs = {}
+        sprites = prepare_cast_sprites(cast_dir, topic_type)
 
     out_raw = os.path.abspath(os.path.join(str(OUTPUT_DIR), f"raw_3d_{script_id}.mp4"))
     blend_py = os.path.abspath(os.path.join(str(OUTPUT_DIR), f"scene_{script_id}.py"))
@@ -499,28 +526,33 @@ def render_blender_toon_world(
     f_hook_end = beat_frame("setting", 0.14)
     f_esc = beat_frame("escalation", 0.30)
     f_mys = beat_frame("mystery", 0.56)
-    f_piv = beat_frame("pivot", 0.67)
-    f_pay = beat_frame("payoff", 0.86)
+    f_piv = beat_frame("pivot", 0.67 if not topic_key else 0.58)
+    f_pay = beat_frame("payoff", 0.86 if not topic_key else 0.82)
 
     f_hook_end = max(24, min(total_frames - 90, f_hook_end))
     f_esc = max(f_hook_end + 24, min(total_frames - 70, f_esc))
-    f_esc_mid = f_esc + max(20, (f_mys - f_esc) // 2)
-    f_mys = max(f_esc_mid + 20, min(total_frames - 50, f_mys))
-    f_piv = max(f_mys + 18, min(total_frames - 32, f_piv))
-    f_pay = max(f_piv + 22, min(total_frames - 14, f_pay))
+    f_esc_mid = f_esc + max(24, int((f_mys - f_esc) * 0.65))
+    if topic_key:
+        f_piv = max(f_esc + 24, min(total_frames - 32, f_piv))
+        f_pay = max(f_piv + 20, min(total_frames - 14, f_pay))
+        f_mys = f_esc
+    else:
+        f_mys = max(f_esc_mid + 20, min(total_frames - 50, f_mys))
+        f_piv = max(f_mys + 18, min(total_frames - 32, f_piv))
+        f_pay = max(f_piv + 22, min(total_frames - 14, f_pay))
 
     talk_states = _build_word_talk_frames(words or [], total_frames, FPS)
 
-    py_code = f'''import bpy
+    py_head = f'''import bpy
 import math
 import os
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
-# Full Native 1080x1920 Vertical @ 30 FPS
-scene.render.resolution_x = 1080
-scene.render.resolution_y = 1920
+# Render 720x1280 @ 100% -> clean Lanczos 1080x1920 upscale in story_director for fast batch throughput
+scene.render.resolution_x = 720
+scene.render.resolution_y = 1280
 scene.render.resolution_percentage = 100
 scene.render.fps = {FPS}
 scene.frame_start = 1
@@ -528,10 +560,10 @@ scene.frame_end = {total_frames}
 scene.render.engine = 'BLENDER_EEVEE_NEXT'
 
 if hasattr(scene.eevee, 'taa_render_samples'):
-    scene.eevee.taa_render_samples = 6
+    scene.eevee.taa_render_samples = 4
 if hasattr(scene.render, 'compositor_device'):
     try:
-        scene.render.compositor_device = 'GPU'
+        scene.render.compositor_device = 'CPU'
     except Exception:
         pass
 if hasattr(scene.eevee, 'use_raytracing'):
@@ -759,19 +791,6 @@ mat_sign_bank  = make_unlit_tex_mat("SignBank",  r"{textures['sign_bank']}")
 mat_sign_books = make_unlit_tex_mat("SignBooks", r"{textures['sign_books']}")
 mat_sign_radio = make_unlit_tex_mat("SignRadio", r"{textures['sign_radio']}")
 
-# ---------------- SET 1: Rich European Town Plaza with 3D Architectural Relief ----------------
-bpy.ops.mesh.primitive_plane_add(size=100, location=(0, 8, 0))
-ground = mark_world(bpy.context.active_object)
-ground.name = "PlazaGround"
-ground.data.materials.append(mat_cobble)
-
-# Sidewalk curbs flanking left, right, and rear buildings
-for sx, sy, sw, sd in ((-9.2, 10.0, 4.8, 22.0), (9.2, 10.0, 4.8, 22.0), (0.0, 21.8, 22.0, 4.8)):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, sy, 0.08))
-    sw_obj = mark_world(bpy.context.active_object)
-    sw_obj.scale = (sw, sd, 0.16)
-    sw_obj.data.materials.append(mat_curb)
-
 def build_detailed_house(name, x, y, w, d, h, wall_mat, roof_mat, shut_mat, rot_z=0.0, timber=False, warm_windows=False):
     # Main building shell with seamless box-mapped wall material
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, y, h / 2.0))
@@ -875,6 +894,26 @@ def build_detailed_house(name, x, y, w, d, h, wall_mat, roof_mat, shut_mat, rot_
     ds.scale = (1.65, 0.48, 0.28)
     ds.rotation_euler[2] = rot_z
     ds.data.materials.append(mat_stone)
+'''
+
+    if topic_key:
+        py_world_body = topic_scenes.build_topic_blender_snippet(
+            topic_key, topic_signs, total_frames, f_hook_end, f_esc, f_piv, f_pay
+        )
+    else:
+        py_world_body = f'''
+# ---------------- SET 1: Rich European Town Plaza with 3D Architectural Relief ----------------
+bpy.ops.mesh.primitive_plane_add(size=50, location=(0, 8, 0))
+ground = mark_world(bpy.context.active_object)
+ground.name = "PlazaGround"
+ground.data.materials.append(mat_cobble)
+
+# Sidewalk curbs flanking left, right, and rear buildings
+for sx, sy, sw, sd in ((-9.2, 10.0, 4.8, 22.0), (9.2, 10.0, 4.8, 22.0), (0.0, 21.8, 22.0, 4.8)):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, sy, 0.08))
+    sw_obj = mark_world(bpy.context.active_object)
+    sw_obj.scale = (sw, sd, 0.16)
+    sw_obj.data.materials.append(mat_curb)
 
 # Build the European Plaza Houses with clean 3D detail!
 warm_win = is_golden
@@ -1142,8 +1181,8 @@ elif topic_type == "pepsi":
     con.scale = (1.5, 0.55, 1.1)
     con.data.materials.append(mat_steel)
 
-# ---------------- SET 2: Richly Detailed 1930s Living Room / Parlor (x=48, y=0) ----------------
-S2X = 48.0
+# ---------------- SET 2: Richly Detailed 1930s Living Room / Parlor (x=72, isolated from Plaza!) ----------------
+S2X = 72.0
 bpy.ops.mesh.primitive_plane_add(size=14, location=(S2X, 2.0, 0.0))
 room_floor = mark_world(bpy.context.active_object)
 room_floor.data.materials.append(mat_planks)
@@ -1264,20 +1303,31 @@ else:
     rface.rotation_euler = (math.radians(90), 0, 0)
     rface.scale = (0.90, 0.96, 1.0)
     rface.data.materials.append(mat_radio)
-    if topic_type == "hitler":
-        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(S2X + 0.72, 2.24, 0.44))
-        srad = mark_noink(bpy.context.active_object, "SignRadioPlane")
-        srad.rotation_euler = (math.radians(90), 0, 0)
-        srad.scale = (1.45, 0.72, 1.0)
-        srad.data.materials.append(mat_sign_radio)
+if topic_key == "hitler":
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(S2X + 0.72, 2.24, 0.44))
+    srad = mark_noink(bpy.context.active_object, "SignRadioPlane")
+    srad.rotation_euler = (math.radians(90), 0, 0)
+    srad.scale = (1.45, 0.72, 1.0)
+    srad.data.materials.append(mat_sign_radio)
+'''
 
-# ---------------- 2D Cartoon Cast + Contact Blobs + Beat-Synchronized Acting ----------------
-def add_sprite_card(name, img_path, loc, height_m=1.85, rot_z=0.0, width_ratio=0.6, emit=0.14, add_blob=True):
+    py_cast_funcs = f'''
+# ---------------- 2D Cartoon Cast + Contact Blobs + Glitch-Free Beat Acting ----------------
+def set_stepped_keys(obj, paths=("hide_render",)):
+    if obj and obj.animation_data and obj.animation_data.action:
+        for fc in obj.animation_data.action.fcurves:
+            if any(p in fc.data_path for p in paths):
+                for kp in fc.keyframe_points:
+                    kp.interpolation = 'CONSTANT'
+
+def add_sprite_card(name, img_path, loc, height_m=1.85, rot_z=0.0, width_ratio=0.6, emit=0.14, add_blob=True, parent=None):
     bpy.ops.mesh.primitive_plane_add(size=1.0, location=(loc[0], loc[1], loc[2] + height_m / 2.0))
     plane = mark_noink(bpy.context.active_object, name=name)
     plane.scale = (height_m * width_ratio, height_m, 1.0)
     plane.rotation_euler = (math.radians(90), 0, math.radians(rot_z))
     plane.visible_shadow = False
+    if parent is not None:
+        plane.parent = parent
 
     mat = bpy.data.materials.new(f"CardMat_{{name}}")
     mat.use_nodes = True
@@ -1307,6 +1357,8 @@ def add_sprite_card(name, img_path, loc, height_m=1.85, rot_z=0.0, width_ratio=0
         bpy.ops.mesh.primitive_plane_add(size=0.95, location=(loc[0], loc[1], loc[2] + 0.012))
         blob = mark_noink(bpy.context.active_object, name=f"Blob_{{name}}")
         blob.visible_shadow = False
+        if parent is not None:
+            blob.parent = parent
         bmat = bpy.data.materials.new(f"BlobMat_{{name}}")
         bmat.use_nodes = True
         bn = bmat.node_tree.nodes
@@ -1322,47 +1374,216 @@ def add_sprite_card(name, img_path, loc, height_m=1.85, rot_z=0.0, width_ratio=0
         blob.data.materials.append(bmat)
     return plane
 
-# Lead Speaker on Set 1 Stage (8 expressive acting + lip-sync + half/full blink states!)
-lead_cards = {{
-    "closed":     add_sprite_card("LeadClosed", r"{sprites['lead']['closed']}",     (0.0, 5.55, 1.18), height_m=1.98, add_blob=True),
-    "talk_s":     add_sprite_card("LeadTalkS",  r"{sprites['lead']['talk_s']}",     (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-    "talk_o":     add_sprite_card("LeadTalkO",  r"{sprites['lead']['talk_o']}",     (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-    "talk_w":     add_sprite_card("LeadTalkW",  r"{sprites['lead']['talk_w']}",     (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-    "talk_shout": add_sprite_card("LeadShout",  r"{sprites['lead']['talk_shout']}", (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-    "scheming":   add_sprite_card("LeadScheme", r"{sprites['lead']['scheming']}",   (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-    "half_blink": add_sprite_card("LeadHBlk",   r"{sprites['lead']['half_blink']}", (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-    "blink":      add_sprite_card("LeadBlk",    r"{sprites['lead']['blink']}",      (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
-}}
-
 talk_states = {repr(talk_states)}
+'''
+
+    if topic_key:
+        py_cast_and_cam = f'''
+hero_cards = {{
+    "closed":     add_sprite_card("HeroClosed", r"{sprites['hero']['closed']}",     HERO_LOC, height_m=1.92, add_blob=True),
+    "talk_s":     add_sprite_card("HeroTalkS",  r"{sprites['hero']['talk_s']}",     HERO_LOC, height_m=1.92, add_blob=False),
+    "talk_o":     add_sprite_card("HeroTalkO",  r"{sprites['hero']['talk_o']}",     HERO_LOC, height_m=1.92, add_blob=False),
+    "talk_w":     add_sprite_card("HeroTalkW",  r"{sprites['hero']['talk_w']}",     HERO_LOC, height_m=1.92, add_blob=False),
+    "half_blink": add_sprite_card("HeroHBlk",   r"{sprites['hero']['half_blink']}", HERO_LOC, height_m=1.92, add_blob=False),
+    "blink":      add_sprite_card("HeroBlk",    r"{sprites['hero']['blink']}",      HERO_LOC, height_m=1.92, add_blob=False),
+    "shock":      add_sprite_card("HeroShock",  r"{sprites['hero']['shock']}",      HERO_LOC, height_m=1.92, add_blob=False),
+}}
+prev_h = None
 for f in range(1, {total_frames} + 1):
     m42 = f % 42
     if m42 == 21 or m42 == 24:
-        active = "half_blink"
+        hst = "half_blink"
     elif m42 in (22, 23):
-        active = "blink"
-    elif {f_piv} <= f < {f_pay} and (f % 36 < 12):
-        active = "scheming"
+        hst = "blink"
+    elif ({f_hook_end} <= f < {f_hook_end} + 14) and (talk_states[f] == "closed"):
+        hst = "shock"
     else:
-        active = talk_states[f]
-    for k, card in lead_cards.items():
-        card.hide_render = (k != active)
-        card.keyframe_insert(data_path="hide_render", frame=f)
+        hst = talk_states[f]
+    if hst != prev_h or f == 1 or f == {total_frames}:
+        for k, cd in hero_cards.items():
+            cd.hide_render = (k != hst)
+            cd.keyframe_insert(data_path="hide_render", frame=f)
+        prev_h = hst
 
-# Dynamic Beat-Driven Plaza Crowd Cast
-# Citizen 1: Hook Newspaper Shock -> Weimar Crisis Despair -> Rally Cheer -> Mystery Skeptical -> Payoff Dazed!
-cit1_cards = {{
-    "shock":      add_sprite_card("Cit1Shock",  r"{sprites['cit1']['shock']}",      (-0.65, 0.55, 0.0), 1.82, 8,  add_blob=True),
-    "nervous":    add_sprite_card("Cit1Nerv",   r"{sprites['cit1']['nervous']}",    (-2.30, -0.55, 0.0), 1.82, -16, add_blob=False),
-    "cheer":      add_sprite_card("Cit1Cheer",  r"{sprites['cit1']['cheer']}",      (-1.15, 2.35, 0.0), 1.82, 12, add_blob=False),
-    "skeptical":  add_sprite_card("Cit1Skep",   r"{sprites['cit1']['skeptical']}",  (-0.55, 1.95, 0.0), 1.82, 6,  add_blob=False),
-    "dazed":      add_sprite_card("Cit1Dazed",  r"{sprites['cit1']['dazed']}",      (-0.95, 1.65, 0.0), 1.82, 4,  add_blob=False),
-    "half_blink": add_sprite_card("Cit1HBlk",   r"{sprites['cit1']['half_blink']}", (-0.95, 1.65, 0.0), 1.82, 4,  add_blob=False),
-    "blink":      add_sprite_card("Cit1Blk",    r"{sprites['cit1']['blink']}",      (-0.95, 1.65, 0.0), 1.82, 4,  add_blob=False),
+ally_cards = {{
+    "shock":      add_sprite_card("AllyShock",  r"{sprites['ally']['shock']}",      ALLY_LOC, height_m=1.82, add_blob=True),
+    "skeptical":  add_sprite_card("AllySkep",   r"{sprites['ally']['skeptical']}",  ALLY_LOC, height_m=1.82, add_blob=False),
+    "nervous":    add_sprite_card("AllyNerv",   r"{sprites['ally']['nervous']}",    ALLY_LOC, height_m=1.82, add_blob=False),
+    "grin":       add_sprite_card("AllyGrin",   r"{sprites['ally']['grin']}",       ALLY_LOC, height_m=1.82, add_blob=False),
+    "half_blink": add_sprite_card("AllyHBlk",   r"{sprites['ally']['half_blink']}", ALLY_LOC, height_m=1.82, add_blob=False),
+    "blink":      add_sprite_card("AllyBlk",    r"{sprites['ally']['blink']}",      ALLY_LOC, height_m=1.82, add_blob=False),
+}}
+prev_a = None
+for f in range(1, {total_frames} + 1):
+    m38 = (f + 7) % 38
+    if m38 in (18, 19):
+        ast = "blink"
+    elif m38 in (17, 20):
+        ast = "half_blink"
+    elif f < {f_hook_end}:
+        ast = "shock"
+    elif f < {f_esc}:
+        ast = "skeptical"
+    elif f < {f_pay}:
+        ast = "nervous"
+    else:
+        ast = "grin"
+    if ast != prev_a or f == 1 or f == {total_frames}:
+        for k, cd in ally_cards.items():
+            cd.hide_render = (k != ast)
+            cd.keyframe_insert(data_path="hide_render", frame=f)
+        prev_a = ast
+
+s2_cards = {{
+    "open":      add_sprite_card("S2Open", r"{sprites['set2_actor']['open']}",      S2_ACTOR_LOC, height_m=1.84, add_blob=True),
+    "skeptical": add_sprite_card("S2Skep", r"{sprites['set2_actor']['skeptical']}", S2_ACTOR_LOC, height_m=1.84, add_blob=False),
+    "blink":     add_sprite_card("S2Blk",  r"{sprites['set2_actor']['blink']}",     S2_ACTOR_LOC, height_m=1.84, add_blob=False),
+}}
+prev_s2 = None
+for f in range(1, {total_frames} + 1):
+    if (f + 9) % 42 in (19, 20, 21):
+        sst = "blink"
+    elif f < {f_pay}:
+        sst = "skeptical"
+    else:
+        sst = "open"
+    if sst != prev_s2 or f == 1 or f == {total_frames}:
+        for k, cd in s2_cards.items():
+            cd.hide_render = (k != sst)
+            cd.keyframe_insert(data_path="hide_render", frame=f)
+        prev_s2 = sst
+
+fx_shock    = add_sprite_card("FxShock",    r"{textures['fx_shock']}",    (ALLY_LOC[0], ALLY_LOC[1] - 0.05, ALLY_LOC[2] + 1.98), height_m=0.62, width_ratio=1.0, emit=0.55, add_blob=False)
+fx_question = add_sprite_card("FxQuestion", r"{textures['fx_question']}", (HERO_LOC[0], HERO_LOC[1] - 0.05, HERO_LOC[2] + 2.02), height_m=0.65, width_ratio=1.0, emit=0.65, add_blob=False)
+fx_burst    = add_sprite_card("FxBurst",    r"{textures['fx_burst']}",    (S2_ACTOR_LOC[0] + 0.35, S2_ACTOR_LOC[1], S2_ACTOR_LOC[2] + 2.10), height_m=0.95, width_ratio=1.0, emit=0.60, add_blob=False)
+
+for f in range(1, {total_frames} + 1, 2):
+    fx_shock.hide_render    = not (4 <= f <= {f_hook_end})
+    fx_question.hide_render = not ({f_esc} <= f <= {f_piv})
+    fx_burst.hide_render    = not ({f_pay} <= f <= {f_pay} + 22)
+    for fxo in (fx_shock, fx_question, fx_burst):
+        fxo.keyframe_insert(data_path="hide_render", frame=f)
+
+for obj_anim in scene.objects:
+    set_stepped_keys(obj_anim, ("hide_render",))
+
+sun_data = bpy.data.lights.new("KeySun", type='SUN')
+sun_data.energy = 2.8 if is_golden else 3.6
+sun_data.color = (1.0, 0.84, 0.64) if is_golden else (1.0, 0.96, 0.89)
+sun_obj = bpy.data.objects.new("KeySun", sun_data)
+scene.collection.objects.link(sun_obj)
+sun_obj.rotation_euler = (math.radians(52), math.radians(-22), math.radians(38))
+
+fill_data = bpy.data.lights.new("CoolFill", type='AREA')
+fill_data.energy = 850
+fill_data.size = 16.0
+fill_data.color = (0.48, 0.52, 0.94)
+fill_obj = bpy.data.objects.new("CoolFill", fill_data)
+scene.collection.objects.link(fill_obj)
+fill_obj.location = (-8.0, -7.0, 9.0)
+fill_obj.rotation_euler = (math.radians(52), 0, math.radians(-38))
+
+s2fill_data = bpy.data.lights.new("Set2Fill", type='AREA')
+s2fill_data.energy = 900
+s2fill_data.size = 14.0
+s2fill_data.color = (0.76, 0.84, 1.0)
+s2fill_obj = bpy.data.objects.new("Set2Fill", s2fill_data)
+scene.collection.objects.link(s2fill_obj)
+s2fill_obj.location = (S2X - 5.5, -5.0, 8.5)
+s2fill_obj.rotation_euler = (math.radians(52), 0, math.radians(-30))
+
+int_lamp = bpy.data.lights.new("ParlorSpot", type='SPOT')
+int_lamp.energy = 1900
+int_lamp.spot_size = math.radians(65)
+int_lamp.spot_blend = 0.45
+int_lamp.color = (1.0, 0.86, 0.64)
+int_obj = bpy.data.objects.new("ParlorSpot", int_lamp)
+scene.collection.objects.link(int_obj)
+int_obj.location = (S2X - 2.2, 0.1, 4.4)
+int_obj.rotation_euler = (math.radians(52), math.radians(-18), math.radians(-25))
+
+cam_data = bpy.data.cameras.new("MainCam")
+cam_data.lens = 40.0
+cam_data.dof.use_dof = True
+cam_data.dof.aperture_fstop = 3.2
+cam_obj = bpy.data.objects.new("MainCam", cam_data)
+scene.collection.objects.link(cam_obj)
+scene.camera = cam_obj
+
+target = bpy.data.objects.new("CamTarget", None)
+scene.collection.objects.link(target)
+track = cam_obj.constraints.new('TRACK_TO')
+track.target = target
+track.track_axis = 'TRACK_NEGATIVE_Z'
+track.up_axis = 'UP_Y'
+'''
+    else:
+        py_cast_and_cam = f'''
+# Lead Speaker on Set 1 Stage (steady pose banks -> smooth lip-sync without arm strobing!)
+lead_cards = {{
+    "closed":       add_sprite_card("LeadClosed",   r"{sprites['lead']['closed']}",       (0.0, 5.55, 1.18), height_m=1.98, add_blob=True),
+    "talk_s":       add_sprite_card("LeadTalkS",    r"{sprites['lead']['talk_s']}",       (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "talk_o":       add_sprite_card("LeadTalkO",    r"{sprites['lead']['talk_o']}",       (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "talk_w":       add_sprite_card("LeadTalkW",    r"{sprites['lead']['talk_w']}",       (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "half_blink":   add_sprite_card("LeadHBlk",     r"{sprites['lead']['half_blink']}",   (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "blink":        add_sprite_card("LeadBlk",      r"{sprites['lead']['blink']}",        (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "rally_closed": add_sprite_card("LeadRClosed",  r"{sprites['lead']['rally_closed']}", (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "rally_s":      add_sprite_card("LeadRTalkS",   r"{sprites['lead']['rally_s']}",      (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "rally_o":      add_sprite_card("LeadRTalkO",   r"{sprites['lead']['rally_o']}",      (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "rally_w":      add_sprite_card("LeadRTalkW",   r"{sprites['lead']['rally_w']}",      (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "rally_hblink": add_sprite_card("LeadRHBlk",    r"{sprites['lead']['rally_hblink']}", (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "rally_blink":  add_sprite_card("LeadRBlk",     r"{sprites['lead']['rally_blink']}",  (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
+    "scheming":     add_sprite_card("LeadScheme",   r"{sprites['lead']['scheming']}",     (0.0, 5.55, 1.18), height_m=1.98, add_blob=False),
 }}
 
+rally_map = {{"closed": "rally_closed", "talk_s": "rally_s", "talk_o": "rally_o", "talk_w": "rally_w"}}
+prev_lead = None
 for f in range(1, {total_frames} + 1):
-    # 4-frame smooth blink + reaction blink at beat cuts!
+    in_rally = ({f_esc} <= f < {f_mys})
+    m42 = f % 42
+    if m42 == 21 or m42 == 24:
+        active = "rally_hblink" if in_rally else "half_blink"
+    elif m42 in (22, 23):
+        active = "rally_blink" if in_rally else "blink"
+    elif {f_piv} <= f < {f_pay}:
+        active = "scheming"
+    else:
+        ts = talk_states[f]
+        active = rally_map.get(ts, "rally_closed") if in_rally else ts
+    if active != prev_lead or f == 1 or f == {total_frames}:
+        for k, card in lead_cards.items():
+            card.hide_render = (k != active)
+            card.keyframe_insert(data_path="hide_render", frame=f)
+        prev_lead = active
+
+# Citizen 1 mounted to Cit1Root Empty (all expressions + half/full blinks + single blob move together — ZERO teleporting!)
+cit1_root = bpy.data.objects.new("Cit1Root", None)
+scene.collection.objects.link(cit1_root)
+cit1_spots = [
+    (1,            (-0.65,  0.55, 0.0), 8.0),
+    ({f_hook_end}, (-2.30, -0.55, 0.0), -16.0),
+    ({f_esc},      (-1.15,  2.35, 0.0), 12.0),
+    ({f_mys},      (-0.55,  1.95, 0.0), 6.0),
+    ({f_pay},      (-0.95,  1.65, 0.0), 4.0),
+]
+for fr_c1, loc_c1, rz_c1 in cit1_spots:
+    cit1_root.location = loc_c1
+    cit1_root.rotation_euler = (0.0, 0.0, math.radians(rz_c1))
+    cit1_root.keyframe_insert(data_path="location", frame=fr_c1)
+    cit1_root.keyframe_insert(data_path="rotation_euler", frame=fr_c1)
+set_stepped_keys(cit1_root, ("location", "rotation_euler"))
+
+cit1_cards = {{
+    "shock":      add_sprite_card("Cit1Shock",  r"{sprites['cit1']['shock']}",      (0, 0, 0), 1.82, 0.0, add_blob=True,  parent=cit1_root),
+    "nervous":    add_sprite_card("Cit1Nerv",   r"{sprites['cit1']['nervous']}",    (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit1_root),
+    "cheer":      add_sprite_card("Cit1Cheer",  r"{sprites['cit1']['cheer']}",      (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit1_root),
+    "skeptical":  add_sprite_card("Cit1Skep",   r"{sprites['cit1']['skeptical']}",  (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit1_root),
+    "dazed":      add_sprite_card("Cit1Dazed",  r"{sprites['cit1']['dazed']}",      (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit1_root),
+    "half_blink": add_sprite_card("Cit1HBlk",   r"{sprites['cit1']['half_blink']}", (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit1_root),
+    "blink":      add_sprite_card("Cit1Blk",    r"{sprites['cit1']['blink']}",      (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit1_root),
+}}
+prev_c1 = None
+for f in range(1, {total_frames} + 1):
     is_cut_blink = any(abs(f - cf) <= 1 for cf in ({f_hook_end}, {f_esc}, {f_mys}, {f_pay}))
     m38 = (f + 7) % 38
     if is_cut_blink or m38 in (18, 19):
@@ -1379,51 +1600,68 @@ for f in range(1, {total_frames} + 1):
         c1_st = "skeptical"
     else:
         c1_st = "dazed"
-    for k, cd in cit1_cards.items():
-        cd.hide_render = (k != c1_st)
-        cd.keyframe_insert(data_path="hide_render", frame=f)
+    if c1_st != prev_c1 or f == 1 or f == {total_frames}:
+        for k, cd in cit1_cards.items():
+            cd.hide_render = (k != c1_st)
+            cd.keyframe_insert(data_path="hide_render", frame=f)
+        prev_c1 = c1_st
 
-# Citizen 2: Pained near bakery/crisis -> Laugh/Cheer during rallies
+# Citizen 2 mounted to Cit2Root Empty (bakery pained -> rally cheer; ZERO orphan blobs!)
+cit2_root = bpy.data.objects.new("Cit2Root", None)
+scene.collection.objects.link(cit2_root)
+for fr_c2, loc_c2, rz_c2 in ((1, (-2.95, -0.95, 0.0), 14.0), ({f_esc}, (1.55, 2.25, 0.0), -16.0)):
+    cit2_root.location = loc_c2
+    cit2_root.rotation_euler = (0.0, 0.0, math.radians(rz_c2))
+    cit2_root.keyframe_insert(data_path="location", frame=fr_c2)
+    cit2_root.keyframe_insert(data_path="rotation_euler", frame=fr_c2)
+set_stepped_keys(cit2_root, ("location", "rotation_euler"))
+
 cit2_cards = {{
-    "pained": add_sprite_card("Cit2Pain",  r"{sprites['cit2']['pained']}", (-2.95, -0.95, 0.0), 1.80, 14, add_blob=True),
-    "cheer":  add_sprite_card("Cit2Cheer", r"{sprites['cit2']['cheer']}",  (1.55, 2.25, 0.0),   1.82, -16, add_blob=True),
-    "blink":  add_sprite_card("Cit2Blk",   r"{sprites['cit2']['blink']}",  (1.55, 2.25, 0.0),   1.82, -16, add_blob=False),
+    "pained": add_sprite_card("Cit2Pain",  r"{sprites['cit2']['pained']}", (0, 0, 0), 1.80, 0.0, add_blob=True,  parent=cit2_root),
+    "cheer":  add_sprite_card("Cit2Cheer", r"{sprites['cit2']['cheer']}",  (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit2_root),
+    "blink":  add_sprite_card("Cit2Blk",   r"{sprites['cit2']['blink']}",  (0, 0, 0), 1.82, 0.0, add_blob=False, parent=cit2_root),
 }}
-for f in range(1, {total_frames} + 1, 2):
+prev_c2 = None
+for f in range(1, {total_frames} + 1):
     if f < {f_esc}:
         c2_st = "pained"
-    elif (f + 12) % 44 in (20, 22):
+    elif (f + 12) % 44 in (20, 21, 22):
         c2_st = "blink"
     else:
         c2_st = "cheer"
-    for k, cd in cit2_cards.items():
-        cd.hide_render = (k != c2_st)
-        cd.keyframe_insert(data_path="hide_render", frame=f)
+    if c2_st != prev_c2 or f == 1 or f == {total_frames}:
+        for k, cd in cit2_cards.items():
+            cd.hide_render = (k != c2_st)
+            cd.keyframe_insert(data_path="hide_render", frame=f)
+        prev_c2 = c2_st
 
-# Citizen 3 + Extra Crowd + Kid beside Schoolbooks Table!
+# Citizen 3 + Extra Crowd + Kid beside Schoolbooks Table
 def add_blinking_actor(tag, open_img, blink_img, loc, height_m=1.80, rot_z=0.0, phase_off=0):
     co = add_sprite_card(f"{{tag}}_O", open_img, loc, height_m=height_m, rot_z=rot_z, add_blob=True)
     cb = add_sprite_card(f"{{tag}}_B", blink_img, loc, height_m=height_m, rot_z=rot_z, add_blob=False)
-    for f in range(1, {total_frames} + 1, 2):
-        blk = ((f + phase_off) % 46 in (18, 20))
-        co.hide_render = blk
-        cb.hide_render = not blk
-        co.keyframe_insert(data_path="hide_render", frame=f)
-        cb.keyframe_insert(data_path="hide_render", frame=f)
+    prev_b = None
+    for f in range(1, {total_frames} + 1):
+        blk = ((f + phase_off) % 46 in (18, 19, 20))
+        if blk != prev_b or f == 1 or f == {total_frames}:
+            co.hide_render = blk
+            cb.hide_render = not blk
+            co.keyframe_insert(data_path="hide_render", frame=f)
+            cb.keyframe_insert(data_path="hide_render", frame=f)
+            prev_b = blk
     return co, cb
 
-cit3_o, cit3_b = add_blinking_actor("Cit3", r"{sprites['cit3']['cheer']}", r"{sprites['cit3']['blink']}", (-2.25, 2.65, 0.0), 1.78, 18, 11)
-cit4_o, cit4_b = add_blinking_actor("Cit4", r"{sprites['cit2']['cheer']}", r"{sprites['cit2']['blink']}", (2.65, 2.85, 0.0),  1.80, -24, 29)
-cit5_o, cit5_b = add_blinking_actor("Cit5", r"{sprites['cit3']['nervous']}", r"{sprites['cit3']['blink']}", (0.45, 2.60, 0.0), 1.78, -6, 17)
+cit3_o, cit3_b = add_blinking_actor("Cit3", r"{sprites['cit3']['cheer']}",   r"{sprites['cit3']['blink']}", (-2.25, 2.65, 0.0), 1.78, 18, 11)
+cit4_o, cit4_b = add_blinking_actor("Cit4", r"{sprites['cit2']['cheer']}",   r"{sprites['cit2']['blink']}", (2.65, 2.85, 0.0),  1.80, -24, 29)
+cit5_o, cit5_b = add_blinking_actor("Cit5", r"{sprites['cit3']['nervous']}", r"{sprites['cit3']['blink']}", (0.45, 2.60, 0.0),  1.78, -6, 17)
 
-# Kid actor standing cleanly beside Rewritten Schoolbooks desk (never clipping table!)
+# Kid actor standing cleanly beside Rewritten Schoolbooks desk
 kid_o, kid_b = add_blinking_actor("YouthKid", r"{sprites['kid']['shock']}", r"{sprites['kid']['blink']}", (2.15, 0.25, 0.0), 1.48, -10, 5)
 
-# Weight bounce on rally crowd
+# Weight bounce on rally crowd (anchored strictly to exact height_m/2 base)
 for f in range(1, {total_frames} + 1, 4):
     bounce = abs(math.sin(f * 0.28)) * 0.055 if ({f_esc} <= f < {f_mys}) else 0.0
-    for idx_c, (co, cb) in enumerate(((cit3_o, cit3_b), (cit4_o, cit4_b))):
-        z_new = 0.90 + (bounce if idx_c % 2 == 0 else 0.055 - bounce)
+    for idx_c, (co, cb, base_z) in enumerate(((cit3_o, cit3_b, 0.89), (cit4_o, cit4_b, 0.90))):
+        z_new = base_z + (bounce if idx_c % 2 == 0 else (0.055 - bounce if bounce > 0 else 0.0))
         co.location[2] = z_new
         cb.location[2] = z_new
         co.keyframe_insert(data_path="location", index=2, frame=f)
@@ -1436,9 +1674,10 @@ fath_cards = {{
     "dazed":     add_sprite_card("FathDazed", r"{sprites['father']['dazed']}",     (S2X - 0.78, 2.35, 0.0), 1.84, 14, add_blob=False),
     "blink":     add_sprite_card("FathBlk",   r"{sprites['father']['blink']}",     (S2X - 0.78, 2.35, 0.0), 1.84, 14, add_blob=False),
 }}
-for f in range(1, {total_frames} + 1, 2):
+prev_f = None
+for f in range(1, {total_frames} + 1):
     mid_piv = ({f_piv} + {f_pay}) // 2
-    if (f + 5) % 44 in (20, 22):
+    if (f + 5) % 44 in (20, 21, 22):
         fst = "blink"
     elif f < {f_piv} + 18:
         fst = "skeptical"
@@ -1446,17 +1685,19 @@ for f in range(1, {total_frames} + 1, 2):
         fst = "nervous"
     else:
         fst = "dazed"
-    for k, cd in fath_cards.items():
-        cd.hide_render = (k != fst)
-        cd.keyframe_insert(data_path="hide_render", frame=f)
+    if fst != prev_f or f == 1 or f == {total_frames}:
+        for k, cd in fath_cards.items():
+            cd.hide_render = (k != fst)
+            cd.keyframe_insert(data_path="hide_render", frame=f)
+        prev_f = fst
 
 mom_o, mom_b = add_blinking_actor("Set2Mom", r"{sprites['mother']['shock']}", r"{sprites['mother']['blink']}", (S2X - 1.52, 2.55, 0.0), 1.78, 18, 19)
 lkid_o, lkid_b = add_blinking_actor("Set2Kid", r"{sprites['kid']['dazed']}", r"{sprites['kid']['blink']}", (S2X - 0.12, 1.95, 0.0), 1.44, -14, 9)
 
-# 2D Cartoon FX Cards synced to story beats!
+# 2D Cartoon FX Cards synced to story beats (placed clearly above Cit1Root / stage / radio)
 fx_shock    = add_sprite_card("FxShock",    r"{textures['fx_shock']}",    (-0.65, 0.50, 1.86), height_m=0.62, width_ratio=1.0, emit=0.55, add_blob=False)
 fx_burst    = add_sprite_card("FxBurst",    r"{textures['fx_burst']}",    (0.0, 5.45, 2.95),   height_m=1.15, width_ratio=1.0, emit=0.60, add_blob=False)
-fx_question = add_sprite_card("FxQuestion", r"{textures['fx_question']}", (-0.95, 1.55, 2.25), height_m=0.65, width_ratio=1.0, emit=0.65, add_blob=False)
+fx_question = add_sprite_card("FxQuestion", r"{textures['fx_question']}", (-0.55, 1.95, 1.95), height_m=0.65, width_ratio=1.0, emit=0.65, add_blob=False)
 fx_wave     = add_sprite_card("FxWave",     r"{textures['fx_wave']}",     (S2X + 0.12, 2.18, 1.65), height_m=0.88, rot_z=180.0, width_ratio=1.0, emit=0.70, add_blob=False)
 
 for f in range(1, {total_frames} + 1, 2):
@@ -1466,6 +1707,10 @@ for f in range(1, {total_frames} + 1, 2):
     fx_wave.hide_render     = not ({f_piv} <= f <= {f_pay} and (f % 16 < 11))
     for fxo in (fx_shock, fx_burst, fx_question, fx_wave):
         fxo.keyframe_insert(data_path="hide_render", frame=f)
+
+# Force CONSTANT stepped interpolation on ALL hide_render curves across the entire scene!
+for obj_anim in scene.objects:
+    set_stepped_keys(obj_anim, ("hide_render",))
 
 # ---------------- Lighting ----------------
 sun_data = bpy.data.lights.new("KeySun", type='SUN')
@@ -1549,7 +1794,9 @@ SHOT_KEYS = [
     ({f_pay},         (-2.80, -6.50, 4.20), (0.00, 5.20, 2.25), 34.0, 12.0, 5.8, True),
     ({total_frames},  (-1.80, -4.80, 3.40), (0.00, 5.20, 2.15), 38.0, 10.2, 5.2, False),
 ]
+'''
 
+    py_tail = f'''
 cut_frames = set()
 for fr, pos, tgt, lens, dof_d, fstop, is_cut in SHOT_KEYS:
     fr = max(1, min({total_frames}, fr))
@@ -1638,8 +1885,8 @@ crypto.matte_id = ",".join(NOINK_NAMES)
 cl.new(rl.outputs['Image'], crypto.inputs['Image'])
 
 noink_dilate = cn.new('CompositorNodeDilateErode')
-noink_dilate.mode = 'DISTANCE'
-noink_dilate.distance = 2
+noink_dilate.mode = 'STEP'
+noink_dilate.distance = 1
 cl.new(crypto.outputs['Matte'], noink_dilate.inputs['Mask'])
 
 inv_noink = cn.new('CompositorNodeMath')
@@ -1668,7 +1915,7 @@ cl.new(mix_haze.outputs['Image'], mix_ink.inputs['Image'])
 
 glare = cn.new('CompositorNodeGlare')
 glare.glare_type = 'FOG_GLOW'
-glare.quality = 'MEDIUM'
+glare.quality = 'LOW'
 glare.threshold = 1.05
 glare.size = 6
 glare.mix = 0.0
@@ -1681,25 +1928,19 @@ cb.gamma = (1.02, 1.01, 0.995)
 cb.gain = (1.04, 1.02, 0.98)
 cl.new(glare.outputs['Image'], cb.inputs['Image'])
 
-vig_mask = cn.new('CompositorNodeEllipseMask')
-vig_mask.width = 0.88
-vig_mask.height = 0.88
-vig_blur = cn.new('CompositorNodeBlur')
-vig_blur.filter_type = 'FAST_GAUSS'
-vig_blur.size_x = 340
-vig_blur.size_y = 340
-cl.new(vig_mask.outputs['Mask'], vig_blur.inputs['Image'])
-
-vig_mix = cn.new('CompositorNodeMixRGB')
-vig_mix.blend_type = 'MIX'
-vig_mix.inputs[1].default_value = (0.84, 0.82, 0.86, 1.0)
-cl.new(vig_blur.outputs['Image'], vig_mix.inputs['Fac'])
+# Pre-baked static vignette (zero per-frame blur overhead!)
+vig_img_node = cn.new('CompositorNodeImage')
+vig_img_node.image = bpy.data.images.load(r"{textures['vignette']}")
+vig_scale = cn.new('CompositorNodeScale')
+vig_scale.space = 'RENDER_SIZE'
+vig_scale.frame_method = 'STRETCH'
+cl.new(vig_img_node.outputs['Image'], vig_scale.inputs['Image'])
 
 final_mul = cn.new('CompositorNodeMixRGB')
 final_mul.blend_type = 'MULTIPLY'
 final_mul.inputs['Fac'].default_value = 0.85
 cl.new(cb.outputs['Image'], final_mul.inputs[1])
-cl.new(vig_mix.outputs['Image'], final_mul.inputs[2])
+cl.new(vig_scale.outputs['Image'], final_mul.inputs[2])
 
 cl.new(final_mul.outputs['Image'], comp.inputs['Image'])
 
@@ -1717,10 +1958,12 @@ bpy.ops.render.render(animation=True)
 print("[+] 3D Toon World render complete ->", r"{out_raw}")
 '''
 
+    py_code = py_head + "\n" + py_world_body + "\n" + py_cast_funcs + "\n" + py_cast_and_cam + "\n" + py_tail
+
     with open(blend_py, "w", encoding="utf-8") as f:
         f.write(py_code)
 
-    print(f"[*] Launching Blender 4.2 EEVEE-Next ({total_frames} frames @ 1080x1920 30fps)...")
+    print(f"[*] Launching Blender 4.2 EEVEE-Next ({total_frames} frames @ 720x1280 30fps)...")
     res = subprocess.run([BLENDER_EXE, "--background", "--python", blend_py], capture_output=True, text=True)
     if res.returncode == 0 and os.path.exists(out_raw):
         print(f"[+] 3D Toon World rendered: {out_raw}")

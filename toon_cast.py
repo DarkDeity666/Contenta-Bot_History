@@ -516,7 +516,7 @@ def render_character_card(
         S = shoulder(1)
         arm_r = (S, (tcx + 1.08 * ta + 8 * u, S[1] + 0.15 * HH), (tcx + 0.65 * ta, S[1] - 0.18 * HH))
         front_right = True
-    elif prop in ("radio", "newspaper", "dollar", "briefcase", "book", "cash_stack", "bread", "scroll"):
+    elif prop in ("radio", "newspaper", "dollar", "briefcase", "book", "cash_stack", "bread", "scroll", "chisel", "magnifying", "trophy", "bottle"):
         S = shoulder(1)
         arm_r = (S, (tcx + 1.05 * ta + 4 * u, S[1] + 0.35 * HH), (tcx + 0.70 * ta, S[1] + 0.24 * HH))
         front_right = True
@@ -589,6 +589,19 @@ def render_character_card(
             p.poly([(hx - 15 * u, hy - 26 * u), (hx + 15 * u, hy - 26 * u), (hx + 15 * u, hy + 6 * u), (hx - 15 * u, hy + 6 * u)], "#f5e8c8", 2.4 * u)
             p.stroke([(hx - 9 * u, hy - 15 * u), (hx + 9 * u, hy - 15 * u)], 2.2 * u, INK)
             p.stroke([(hx - 9 * u, hy - 7 * u), (hx + 6 * u, hy - 7 * u)], 2.0 * u, INK)
+        elif prop == "chisel":
+            p.stroke([(hx - 10 * u, hy + 8 * u), (hx + 16 * u, hy - 24 * u)], 4.2 * u, "#8a5a3c")
+            p.poly([(hx + 8 * u, hy - 30 * u), (hx + 28 * u, hy - 18 * u), (hx + 22 * u, hy - 12 * u), (hx + 4 * u, hy - 22 * u)], "#a4aab5", 2.2 * u)
+        elif prop == "magnifying":
+            p.stroke([(hx, hy + 6 * u), (hx + 10 * u, hy - 12 * u)], 3.8 * u, "#5a3b2a")
+            p.ell(hx + 14 * u, hy - 24 * u, 13 * u, 13 * u, "#b8e4f5", 2.8 * u)
+        elif prop == "trophy":
+            p.poly([(hx - 10 * u, hy - 24 * u), (hx + 10 * u, hy - 24 * u), (hx + 6 * u, hy - 6 * u), (hx - 6 * u, hy - 6 * u)], "#f0c646", 2.2 * u)
+            p.stroke([(hx, hy - 6 * u), (hx, hy + 4 * u)], 3.2 * u, "#c29424")
+            p.poly([(hx - 8 * u, hy + 4 * u), (hx + 8 * u, hy + 4 * u), (hx + 10 * u, hy + 9 * u), (hx - 10 * u, hy + 9 * u)], "#6b4828", 1.8 * u)
+        elif prop == "bottle":
+            p.poly([(hx - 8 * u, hy - 16 * u), (hx + 8 * u, hy - 16 * u), (hx + 8 * u, hy + 6 * u), (hx - 8 * u, hy + 6 * u)], "#738f54", 2.2 * u)
+            p.poly([(hx - 4 * u, hy - 26 * u), (hx + 4 * u, hy - 26 * u), (hx + 4 * u, hy - 16 * u), (hx - 4 * u, hy - 16 * u)], "#738f54", 2.0 * u)
 
     # 3. Head with soft Gaussian crescent shading
     total_head_rot = sway + head_tilt
@@ -660,13 +673,47 @@ def render_character_card(
             p.shaded_fill(arc, "#9da6b3", mul_col("#9da6b3", SH_FELT), light, H["a"])
             p.poly(arc, None, ow * 0.85)
         p.poly([(300 - 6 * u, yb - 16 * u), (300 - 10 * u, yb - 36 * u), (300 + 10 * u, yb - 36 * u), (300 + 6 * u, yb - 16 * u)], "#c93b3b", ow * 0.7)
+    elif hat == "viking_horn":
+        yb = crown + 0.30 * HH
+        arc = [(x, y) for x, y in hp if y < yb]
+        if len(arc) >= 3:
+            p.shaded_fill(arc, "#8d96a3", mul_col("#8d96a3", SH_FELT), light, H["a"])
+            p.poly(arc, None, ow * 0.85)
+        for sx in (-1, 1):
+            horn = [(300 + sx * 38 * u, yb - 12 * u), (300 + sx * 64 * u, yb - 36 * u), (300 + sx * 52 * u, yb - 52 * u), (300 + sx * 34 * u, yb - 24 * u)]
+            p.poly(horn, "#efe5c8", ow * 0.75)
+    elif hat == "viking_real":
+        yb = crown + 0.30 * HH
+        arc = [(x, y) for x, y in hp if y < yb]
+        if len(arc) >= 3:
+            p.shaded_fill(arc, "#7d8591", mul_col("#7d8591", SH_FELT), light, H["a"])
+            p.poly(arc, None, ow * 0.85)
+        p.stroke([(300 - 40 * u, yb), (300 + 40 * u, yb)], 3.8 * u, INK)
+    elif hat == "egypt_crown":
+        cut = crown + 0.48 * HH
+        arc = [(x, y) for x, y in hp if y < cut]
+        if len(arc) >= 3:
+            p.shaded_fill(arc, "#1e1a24", mul_col("#1e1a24", SH_FELT), light, H["a"])
+            p.poly(arc, None, ow * 0.85)
+        yb = crown + 0.28 * HH
+        p.poly([(300 - 40 * u, yb), (300 + 40 * u, yb), (300 + 38 * u, yb - 10 * u), (300 - 38 * u, yb - 10 * u)], "#f0c646", ow * 0.7)
+        p.dot(300 + 4 * u * facing, yb - 14 * u, 5.5 * u, "#f0c646")
+    elif hat == "astronaut":
+        p.ell(300, hc, H["a"] * 1.24, H["b"] * 1.22, None, ow * 1.35)
+        p.arc(300 - 10 * u, hc - 10 * u, H["a"] * 0.92, H["b"] * 0.88, 195, 255, 3.2 * u, "#94d4ff")
+        p.poly([(300 - 28 * u, chin - 2 * u), (300 + 28 * u, chin - 2 * u), (300 + 32 * u, chin + 8 * u), (300 - 32 * u, chin + 8 * u)], "#4b5b75", ow * 0.75)
+    elif hat == "scholar_cap":
+        yb = crown + 0.20 * HH
+        p.poly([(300 - 44 * u, yb - 14 * u), (300, yb - 28 * u), (300 + 44 * u, yb - 14 * u), (300, yb)], "#2b2a36", ow * 0.8)
+        p.poly([(300 - 24 * u, yb + 4 * u), (300 + 24 * u, yb + 4 * u), (300 + 24 * u, yb - 10 * u), (300 - 24 * u, yb - 10 * u)], "#2b2a36", ow * 0.75)
+        p.stroke([(300 + 34 * u, yb - 14 * u), (300 + 38 * u, yb + 10 * u)], 2.6 * u, "#e6be4c")
 
     # 4. Refined Face (asymmetric brows, eyes, sweat, glasses, teeth-clipped mouths)
     F = FACE_MAP.get(expr, FACE_MAP["neutral"])
     fx = 300 + 7 * u * facing
     ex = (12.0 if F["eye"][0] in ("shock", "shock_sm") else 13.0) * u
     ey = hc
-    has_brim = hat in ("fedora", "tophat", "officer_cap", "cap", "helmet")
+    has_brim = hat in ("fedora", "tophat", "officer_cap", "cap", "helmet", "viking_horn", "viking_real", "scholar_cap")
 
     for side in (-1, 1):
         x = fx + side * ex
