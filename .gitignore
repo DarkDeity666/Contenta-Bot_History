@@ -74,3 +74,10 @@ $RECYCLE.BIN/
 .vscode/
 *.swp
 *.swo
+
+# --- 8. REMOTION / THREE.JS 3D STUDIO ---
+.remotion/
+studio3d/node_modules/
+studio3d/.remotion/
+studio3d/out/
+scratch/remotion-tmp/

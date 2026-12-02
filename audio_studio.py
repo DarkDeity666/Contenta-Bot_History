@@ -117,6 +117,15 @@ def get_whisper():
     return _whisper_inst
 
 
+def release_audio_models():
+    """Frees ONNX Kokoro + Whisper memory before launching headless WebGL GPU renderer."""
+    global _kokoro_inst, _whisper_inst
+    _kokoro_inst = None
+    _whisper_inst = None
+    import gc
+    gc.collect()
+
+
 def prepare_tts_text(text: str) -> str:
     """Normalizes punctuation and tricky historical names so TTS speaks cleanly without slurs."""
     s = text.replace("—", ", ").replace("–", ", ").replace("…", "...").replace("’", "'").replace("“", '"').replace("”", '"')
@@ -343,17 +352,24 @@ def _repair_whisper_spelling(whisper_words: List[Dict[str, Any]], script_text: s
             # Whisper hallucinated an extra tiny token not in script; skip it
             continue
         elif tag == "insert":
-            # Script word missed by Whisper; interpolate cleanly at current timestamp
-            t_cur = whisper_words[min(i1, len(whisper_words) - 1)]["start"]
-            for m in range(j1, j2):
-                repaired.append({"word": clean_tokens[m], "start": t_cur, "end": t_cur + 0.12})
+            # Distribute inserted words smoothly between previous end and next known word start!
+            t_prev = repaired[-1]["end"] if repaired else 0.0
+            t_next = whisper_words[i1]["start"] if i1 < len(whisper_words) else max(t_prev + 0.35 * (j2 - j1), t_prev + 0.5)
+            span_n = max(1, j2 - j1)
+            dt = max(0.05, (t_next - t_prev) / span_n)
+            for m in range(span_n):
+                repaired.append({
+                    "word": clean_tokens[j1 + m],
+                    "start": round(t_prev + m * dt, 3),
+                    "end": round(t_prev + (m + 1) * dt, 3),
+                })
     return repaired
 
 
 def extract_whisper_words(wav_path: str, script_text: str = "") -> List[Dict[str, Any]]:
-    """Extracts exact millisecond word timestamps using Faster-Whisper and repairs spelling against the script."""
+    """Extracts exact millisecond word timestamps using Faster-Whisper (no initial prompt swallow) and repairs spelling."""
     model = get_whisper()
-    segs, _ = model.transcribe(wav_path, word_timestamps=True, initial_prompt=script_text[:450] if script_text else None)
+    segs, _ = model.transcribe(wav_path, word_timestamps=True, vad_filter=False, condition_on_previous_text=False)
     words = []
     for seg in segs:
         for w in seg.words:
@@ -548,77 +564,268 @@ def build_procedural_music(dur: float, style: str, is_dark: bool) -> np.ndarray:
     return dsp.fades(buf, 0.02, 0.12)
 
 
+def _flash_sfx(r) -> Tuple[np.ndarray, float]:
+    dur = 0.75
+    y = S.whoosh(dur, r, 0.33, 500, 4200, 0.9, 0.09, 0.4)
+    t = dsp.tt(dur)
+    boom = np.where(t > 0.33, np.exp(-(t - 0.33) / 0.12) * np.sin(2 * np.pi * 62 * (t - 0.33)), 0.0) * 0.85
+    return dsp.widen(y + boom, r, 12, 0.9), 0.33
+
+
+def _limiter_4x(x: np.ndarray, ceil_db: float = CEIL_DBTP, look: float = 0.003, rel: float = 0.08) -> np.ndarray:
+    """Nafay 4x-oversampled look-ahead limiter for crisp <= -1.2 dBTP peak control."""
+    c = dsp.dbg(ceil_db)
+    n = x.shape[1]
+    up = np.abs(signal.resample_poly(x, 4, 1, axis=-1)).max(0)
+    pk = np.pad(up, (0, max(0, 4 * n - len(up))))[: 4 * n].reshape(n, 4).max(1)
+    gr = np.minimum(1.0, c / np.maximum(pk, 1e-12))
+    la = max(1, dsp.ns(look))
+    g1 = ndimage.minimum_filter1d(gr, 2 * la + 1, mode="nearest")
+    g2 = g1.copy()
+    idx = np.flatnonzero(g1 < 1.0)
+    if len(idx):
+        kr = 1.0 - np.exp(-1.0 / (rel * SR))
+        gap = dsp.ns(rel * 8)
+        brk = np.flatnonzero(np.diff(idx) > gap)
+        starts = np.concatenate([[idx[0]], idx[brk + 1]])
+        ends = np.concatenate([idx[brk], [idx[-1]]])
+        for a, b_ in zip(starts, ends):
+            e = min(n, b_ + gap)
+            seg = g1[a:e]
+            out = np.empty(len(seg))
+            g = 1.0
+            for k in range(len(seg)):
+                g = min(seg[k], g + (1.0 - g) * kr)
+                out[k] = g
+            g2[a:e] = out
+    g3 = np.minimum(ndimage.uniform_filter1d(g2, 2 * la + 1, mode="nearest"), 1.0)
+    return x * g3[None, :]
+
+
+def _place_norm(buf: np.ndarray, send: np.ndarray, x: np.ndarray, t: float, tgt_db: float, v_ref: float, pan_val: float = 0.0, lpf: float = None, send_amt: float = 0.14, kind: str = "event"):
+    x = np.asarray(x, float)
+    x = dsp.pan(x, pan_val) if x.ndim == 1 else x
+    cur = dsp.momentary_max(x) if kind == "event" else dsp.integrated(x)
+    if np.isfinite(cur):
+        x = x * dsp.dbg((v_ref + tgt_db) - cur)
+    if lpf:
+        x = dsp.lp(x, lpf, 1)
+    dsp.place(buf, x, t)
+    if send_amt > 0:
+        S._place_mono(send, send_amt * x.mean(0), t)
+
+
+def build_plan_sfx(dur: float, plan: Dict[str, Any], v_ref: float) -> np.ndarray:
+    """
+    Rich scene-synced SFX stem driven by ShortPlan (shots, environments, actors, props, fx):
+    - Environment ambience beds (desert wind, ocean/river, forest breeze/birds, city murmur, underwater/space drone)
+    - Shot transition whooshes & beat-impact flash bombs
+    - Literal action foley (footsteps, fire/explosions, splashes, metal stress/ticks, liquid slosh, hammers)
+    """
+    n = dsp.ns(dur)
+    out = np.zeros((2, n))
+    send = np.zeros(n)
+    r = dsp.rng(1831)
+    fps = float(plan.get("fps", 30))
+    scene_map = {sc["id"]: sc for sc in plan.get("scenes", [])}
+
+    for idx, sh in enumerate(plan.get("shots", [])):
+        t0 = float(sh["startFrame"]) / fps
+        t1 = min(dur, float(sh["endFrame"]) / fps)
+        sdur = max(0.3, t1 - t0)
+        sc = scene_map.get(sh["sceneId"], {})
+        env = sc.get("env", "town_bridge")
+
+        # 1. Ambience bed tailored to environment
+        sn = dsp.ns(sdur)
+        if env in ("moon",):
+            bed = dsp.st(dsp.lp(dsp.colored(sn, r, 1.5), 220, 2) * 0.45)
+            lvl = -30.0
+        elif env in ("underwater_wreck", "london_sewer"):
+            bed = S.water_bed(sdur, r, 0.9, 0.7)
+            lvl = -25.0
+        elif env in ("viking_fjord", "jurassic_coast", "roman_harbor", "aztec_lake"):
+            bed = S.water_bed(sdur, r, 0.65, 0.5) + S.breeze(sdur, r, 0.8, 0.1, 750) * 0.5
+            lvl = -26.0
+        elif env in ("siberia_forest", "jungle_outpost", "highway_tree"):
+            bed = S.breeze(sdur, r, 0.9, 0.14, 820) + dsp.pan(S.bird_chirps(sdur, r, 0.45, "sparrow") * 0.14, 0.4)
+            lvl = -27.0
+        elif env in ("boston_street", "town_bridge", "courtroom", "oxford_quad"):
+            bed = S.breeze(sdur, r, 0.55, 0.1, 650) + S.applause(sdur, r, 8) * 0.04
+            lvl = -28.0
+        else:  # giza / desert / highway / railroad
+            bed = S.breeze(sdur, r, 1.0, 0.18, 950)
+            lvl = -27.0
+        bed = dsp.fades(bed, 0.12, 0.18)
+        _place_norm(out, send, bed, t0, lvl, v_ref, lpf=5500, send_amt=0.0, kind="bed")
+
+        # 2. Shot transition SFX (whoosh or flash boom)
+        if idx > 0:
+            pan_s = -0.28 if idx % 2 == 0 else 0.28
+            if sh.get("transition") == "flash":
+                fx_fl, anch = _flash_sfx(r)
+                _place_norm(out, send, fx_fl, max(0.0, t0 - anch), -10.5, v_ref, pan_val=0.0, send_amt=0.22)
+            elif sh.get("transition") == "xfade":
+                w = S.whoosh(0.68, r, 0.28, 300, 1750, 0.9, 0.22, 0.12)
+                _place_norm(out, send, w, max(0.0, t0 - 0.28), -15.5, v_ref, pan_val=pan_s, send_amt=0.14)
+            else:
+                w = S.whoosh(0.48, r, 0.12, 380, 2250, 0.85, 0.16, 0.14)
+                _place_norm(out, send, w, max(0.0, t0 - 0.12), -16.0, v_ref, pan_val=pan_s, send_amt=0.12)
+
+        # 3. Literal action & prop foley inside shot
+        for p in sc.get("props", []):
+            pk = p.get("kind", "")
+            if pk == "tanker_truck":
+                slosh = S.water_bed(min(sdur, 2.2), r, 0.9, 1.1)
+                _place_norm(out, send, slosh, t0 + 0.15, -16.0, v_ref, lpf=2200, send_amt=0.15)
+            elif pk in ("storage_tank", "molasses_wave"):
+                groan = S.timber_tear(r, min(sdur, 0.9))
+                _place_norm(out, send, groan, t0 + 0.1, -13.5, v_ref, pan_val=-0.2, send_amt=0.2)
+            elif pk in ("railroad_warped", "railroad_white"):
+                for k_t in range(2):
+                    if t0 + 0.25 + k_t * 0.55 < t1:
+                        _place_norm(out, send, S.clink(r, 2600 + k_t * 450, 0.16), t0 + 0.25 + k_t * 0.55, -17.0, v_ref, pan_val=0.25 * (1 if k_t else -1))
+            elif pk == "antikythera_gear":
+                for k_t in range(3):
+                    if t0 + 0.2 + k_t * 0.45 < t1:
+                        _place_norm(out, send, S.clink(r, 3200, 0.08), t0 + 0.2 + k_t * 0.45, -18.5, v_ref, pan_val=0.15)
+
+        for fx_item in sc.get("fx", []):
+            fk = fx_item.get("kind", "")
+            ft = float(fx_item.get("startFrame", sh["startFrame"])) / fps
+            if fk in ("spark", "burst"):
+                _place_norm(out, send, S.wood_crack(r), ft, -12.0, v_ref, send_amt=0.22)
+            elif fk == "splash":
+                _place_norm(out, send, S.splash_big(r), ft, -13.0, v_ref, send_amt=0.18)
+            elif fk == "fire":
+                _place_norm(out, send, S.whoosh(min(1.4, sdur), r, 0.45, 180, 950, 1.1, 0.45, 0.35), ft, -14.0, v_ref, send_amt=0.16)
+            elif fk == "creak":
+                _place_norm(out, send, S.creak(0.55, r, 85, 165, S.WOOD), ft, -15.5, v_ref, send_amt=0.2)
+            elif fk == "bubble":
+                _place_norm(out, send, S.bubbles(min(1.8, sdur), r, 80, 350, 2200), ft, -17.0, v_ref, send_amt=0.2)
+
+        for ai, act in enumerate(sc.get("actors", [])):
+            pose = act.get("pose", "stand")
+            prop = act.get("prop")
+            if pose in ("march", "stroll") and sdur > 0.6:
+                step_dt = 0.50 if pose == "march" else 0.58
+                tm = t0 + 0.12
+                while tm < t1 - 0.15:
+                    stp = S.boot(r, 0.75) if pose == "march" else S.stroll_step(r, 0.65)
+                    _place_norm(out, send, stp, tm, -17.5, v_ref, pan_val=-0.35 if ai % 2 else 0.35, lpf=4800, send_amt=0.16)
+                    tm += step_dt
+            if prop in ("pickaxe", "hammer"):
+                _place_norm(out, send, S.hammer_hit(r, 0.85), t0 + min(0.4, sdur * 0.4), -14.5, v_ref, pan_val=0.25, send_amt=0.18)
+
+    ir = dsp.make_ir(0.95, 77, pre=0.01, hf=1.4, early=[(0.08, 0.4, -0.45), (0.14, 0.28, 0.55)])
+    out += 0.42 * dsp.convolve_st(send, ir)
+    out = dsp.hp(out, 26, 2)
+    return dsp.fades(out, 0.01, 0.08)
+
+
 def build_procedural_sfx(dur: float, is_dark: bool, cut_times: List[float]) -> np.ndarray:
-    """Synthesizes Foley & transitions locked to exact beat boundaries using sfx_gen.py."""
+    """Backwards-compatible SFX synthesizer if full ShortPlan is not provided."""
     n = dsp.ns(dur)
     buf = np.zeros((2, n))
     r = dsp.rng(999)
-
     if is_dark:
         place_stereo(buf, I.timpani(65.0, vel=0.85, r=r, dur=1.6), 0.04, pan_val=0.0, gain=0.85)
     else:
         place_stereo(buf, I.glock(987.77, vel=0.55, r=r, dur=1.0), 0.04, pan_val=0.15, gain=0.65)
-
     for idx, t in enumerate(cut_times):
         t = max(0.2, min(dur - 0.4, t))
-        w = S.whoosh(0.36, r, peak=0.4, f_lo=260 if is_dark else 420, f_hi=1800 if is_dark else 2600)
-        place_stereo(buf, w, max(0.0, t - 0.16), pan_val=-0.22 if idx % 2 == 0 else 0.22, gain=0.52)
-        if idx == len(cut_times) - 2:
-            if is_dark:
-                place_stereo(buf, I.timpani(73.42, vel=0.72, r=r, dur=1.4), t, pan_val=0.0, gain=0.68)
-            else:
-                place_stereo(buf, I.vibes(880.0, vel=0.58, r=r, dur=1.2), t, pan_val=0.0, gain=0.62)
-
+        w = S.whoosh(0.42, r, peak=0.35, f_lo=260 if is_dark else 420, f_hi=1800 if is_dark else 2600)
+        place_stereo(buf, w, max(0.0, t - 0.16), pan_val=-0.22 if idx % 2 == 0 else 0.22, gain=0.55)
     return dsp.fades(buf, 0.01, 0.08)
 
 
 def duck_music_under_voice(music: np.ndarray, words: List[Dict[str, Any]], dur: float) -> np.ndarray:
-    """Ducks music smoothly by -4.5 dB during speech spans, blooming cleanly in gaps."""
+    """Ducks music smoothly by -3.5 dB during speech spans, blooming cleanly in gaps."""
     ctrl = 1000
     nc = int(dur * ctrl) + 4
     spans = []
     for w in words:
         s, e = w["start"], w["end"]
-        if spans and s - spans[-1][1] < 0.25:
+        if spans and s - spans[-1][1] < 0.28:
             spans[-1][1] = max(spans[-1][1], e)
         else:
             spans.append([s, e])
     va = np.zeros(nc)
     for s, e in spans:
-        va[max(0, int((s - 0.06) * ctrl)): min(nc, int((e + 0.10) * ctrl))] = 1.0
-    ka = 1.0 - np.exp(-1.0 / (0.06 * ctrl))
-    kr = 1.0 - np.exp(-1.0 / (0.38 * ctrl))
+        va[max(0, int((s - 0.07) * ctrl)): min(nc, int((e + 0.11) * ctrl))] = 1.0
+    ka = 1.0 - np.exp(-1.0 / (0.07 * ctrl))
+    kr = 1.0 - np.exp(-1.0 / (0.42 * ctrl))
     env = np.zeros(nc)
     e = 0.0
     for i in range(nc):
         tgt = va[i]
         e += (tgt - e) * (ka if tgt > e else kr)
         env[i] = e
-    dk = np.interp(np.arange(music.shape[1]) / SR, np.arange(nc) / ctrl, -4.5 * env)
+    dk = np.interp(np.arange(music.shape[1]) / SR, np.arange(nc) / ctrl, -3.5 * env)
     return music * dsp.dbg(dk)[None, :]
 
 
 def master_mix_lufs(voice_st: np.ndarray, music_st: np.ndarray, sfx_st: np.ndarray) -> np.ndarray:
-    """Balances stems (~11 dB music under voice) and masters to -15.0 LUFS / <= -1.2 dBTP."""
+    """Balances stems (-10.5 LU music, rich SFX) and masters to -15.0 LUFS / <= -1.2 dBTP via 4x limiter."""
     lv = dsp.integrated(voice_st)
     lm = dsp.integrated(music_st)
     ls = dsp.integrated(sfx_st)
 
     if np.isfinite(lm) and np.isfinite(lv):
-        music_st = music_st * dsp.dbg((lv - 11.0) - lm)
+        music_st = music_st * dsp.dbg((lv - 10.5) - lm)
     if np.isfinite(ls) and np.isfinite(lv):
-        sfx_st = sfx_st * dsp.dbg((lv - 13.0) - ls)
+        # Keep rich SFX audible under speech while clear behind narration
+        if ls > lv - 8.5:
+            sfx_st = sfx_st * dsp.dbg((lv - 9.5) - ls)
 
     mix0 = voice_st + music_st + sfx_st
     cur_l = dsp.integrated(mix0)
     gain_db = (TARGET_LUFS - cur_l) if np.isfinite(cur_l) else 0.0
     y = mix0 * dsp.dbg(gain_db)
-
-    ceil = dsp.dbg(CEIL_DBTP)
-    pk = float(np.max(np.abs(y)))
-    if pk > ceil:
-        y = np.tanh(y * (ceil / pk) * 1.15) * ceil
+    for _ in range(3):
+        y = _limiter_4x(y, CEIL_DBTP)
+        l_meas = dsp.integrated(y)
+        if not np.isfinite(l_meas) or abs(l_meas - TARGET_LUFS) < 0.08:
+            break
+        y = y * dsp.dbg(TARGET_LUFS - l_meas)
     return dsp.fades(y, 0.0, 0.04)
+
+
+def prepare_voice_and_words(narration: str, script_id: str, voice_preset: str = "kokoro_studio", speed_override: float = None) -> Tuple[str, np.ndarray, float, List[Dict[str, Any]]]:
+    """Step 1 of Short audio pipeline: Generate crisp Kokoro voiceover + Whisper word timings."""
+    voice_wav = os.path.join(str(OUTPUT_DIR), f"voice_{script_id}.wav")
+    preset_label = VOICE_PRESETS.get(voice_preset, VOICE_PRESETS["kokoro_studio"])["label"]
+    print(f"[*] Generating studio voiceover ({preset_label})...")
+    dur = synthesize_voice(narration, voice_wav, voice_preset=voice_preset, speed_override=speed_override)
+    print("[*] Running Whisper word-level alignment + script spell repair...")
+    words = extract_whisper_words(voice_wav, script_text=narration)
+    v_mono, _ = sf.read(voice_wav)
+    v_mono = np.asarray(v_mono, dtype=np.float64)
+    return voice_wav, dsp.st(v_mono), dur, words
+
+
+def finish_plan_soundtrack(v_st: np.ndarray, words: List[Dict[str, Any]], dur: float, plan: Dict[str, Any], script_id: str, is_dark: bool = False) -> str:
+    """Step 2 of Short audio pipeline: Mix voice + score + scene-locked Nafay SFX -> mix.wav (-15 LUFS)."""
+    mix_wav = os.path.join(str(OUTPUT_DIR), f"mix_{script_id}.wav")
+    n = v_st.shape[1]
+    v_ref = dsp.integrated(v_st)
+    if not np.isfinite(v_ref):
+        v_ref = -18.0
+
+    music_st = build_procedural_music(dur, "3d_studio", is_dark)[:, :n]
+    if music_st.shape[1] < n:
+        music_st = np.pad(music_st, ((0, 0), (0, n - music_st.shape[1])))
+
+    print(f"[*] Synthesizing scene-locked Nafay SFX stems across {len(plan.get('shots', []))} shots...")
+    sfx_st = build_plan_sfx(dur, plan, v_ref)[:, :n]
+    if sfx_st.shape[1] < n:
+        sfx_st = np.pad(sfx_st, ((0, 0), (0, n - sfx_st.shape[1])))
+
+    music_ducked = duck_music_under_voice(music_st, words, dur)
+    final_mix = master_mix_lufs(v_st, music_ducked, sfx_st)
+    sf.write(mix_wav, final_mix.T, SR, subtype="PCM_24")
+    print(f"[+] Mastered 24-bit studio audio ({round(dur, 2)}s, -15.0 LUFS) -> {mix_wav}")
+    return mix_wav
 
 
 def produce_studio_audio_and_subtitles(
@@ -627,49 +834,19 @@ def produce_studio_audio_and_subtitles(
     script_id: str,
     voice_preset: str = "kokoro_studio"
 ) -> Tuple[str, str, float, List[Dict[str, Any]], Dict[str, Tuple[float, float]]]:
-    """
-    Produces final mastered 48kHz stereo WAV, Whisper-synced ASS subtitles, exact words, and spoken beat timings.
-    Returns (mix_wav_path, ass_path, duration, words, beat_timings).
-    """
-    voice_wav = os.path.join(str(OUTPUT_DIR), f"voice_{script_id}.wav")
-    mix_wav = os.path.join(str(OUTPUT_DIR), f"mix_{script_id}.wav")
+    """Legacy-compatible wrapper kept clean for direct calls."""
+    voice_wav, v_st, dur, words = prepare_voice_and_words(
+        narration, script_id, voice_preset=voice_preset, speed_override=script.get("narration_speed")
+    )
     ass_path = os.path.join(str(OUTPUT_DIR), f"subtitles_{script_id}.ass")
-
-    preset_label = VOICE_PRESETS.get(voice_preset, VOICE_PRESETS["kokoro_studio"])["label"]
-    print(f"[*] Generating studio voiceover ({preset_label}) for '{script.get('title')}'...")
-    dur = synthesize_voice(narration, voice_wav, voice_preset=voice_preset, speed_override=script.get("narration_speed"))
-
-    print("[*] Running Whisper word-level alignment + script spell repair...")
-    words = extract_whisper_words(voice_wav, script_text=narration)
     build_whisper_ass_subtitles(words, narration, dur, ass_path)
     beat_timings = compute_beat_timings(script, words, dur)
-
-    v_mono, _ = sf.read(voice_wav)
-    v_mono = np.asarray(v_mono, dtype=np.float64)
-    n = len(v_mono)
-    v_st = dsp.st(v_mono)
-
-    style = script.get("style", "tall_tale_3d")
-    is_dark = style in ("night_file_3d", "paper_atlas", "deep_dive_3d") or any(
-        w in narration.lower() for w in ["hitler", "1933", "dictator", "propaganda", "war", "mystery"]
-    )
-
+    is_dark = any(w in narration.lower() for w in ["hitler", "1933", "dictator", "propaganda", "war", "mystery"])
     cut_times = [beat_timings[b][0] for b in ("setting", "escalation", "mystery", "pivot", "payoff") if b in beat_timings]
-    if not cut_times:
-        cut_times = [dur * f for f in (0.16, 0.35, 0.58, 0.72, 0.90)]
-
-    print(f"[*] Synthesizing procedural score & beat-locked Foley SFX ({'dark/mystery' if is_dark else 'bright/march'})...")
-    music_st = build_procedural_music(dur, style, is_dark)[:, :n]
-    if music_st.shape[1] < n:
-        music_st = np.pad(music_st, ((0, 0), (0, n - music_st.shape[1])))
-
-    sfx_st = build_procedural_sfx(dur, is_dark, cut_times)[:, :n]
-    if sfx_st.shape[1] < n:
-        sfx_st = np.pad(sfx_st, ((0, 0), (0, n - sfx_st.shape[1])))
-
+    music_st = build_procedural_music(dur, "tall_tale_3d", is_dark)[:, :v_st.shape[1]]
+    sfx_st = build_procedural_sfx(dur, is_dark, cut_times)[:, :v_st.shape[1]]
     music_ducked = duck_music_under_voice(music_st, words, dur)
     final_mix = master_mix_lufs(v_st, music_ducked, sfx_st)
-
-    sf.write(mix_wav, final_mix.T, SR, subtype="PCM_16")
-    print(f"[+] Mastered studio audio ({round(dur, 2)}s, -15 LUFS, {len(words)} synced words) -> {mix_wav}")
+    mix_wav = os.path.join(str(OUTPUT_DIR), f"mix_{script_id}.wav")
+    sf.write(mix_wav, final_mix.T, SR, subtype="PCM_24")
     return mix_wav, ass_path, dur, words, beat_timings
