@@ -50,14 +50,19 @@ const serveUrl = await bundle({
   },
 });
 
+const renderPort = 34500 + (process.pid % 5000);
+
 const comp = await selectComposition({
   serveUrl,
   id: "DynamicShort",
   inputProps,
+  port: renderPort,
   browserExecutable,
   chromiumOptions: { gl: "angle" },
   timeoutInMilliseconds: 60000,
-  onBrowserLog: (log) => console.log(`[BROWSER ${log.type}]`, log.text),
+  onBrowserLog: (log) => {
+    if (log.type === "error") console.log(`[BROWSER ${log.type}]`, log.text);
+  },
 });
 
 fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
@@ -75,11 +80,14 @@ if (stillsFrames) {
       output: file,
       frame: f,
       scale: scaleArg,
+      port: renderPort,
       inputProps,
       browserExecutable,
       chromiumOptions: { gl: "angle" },
       timeoutInMilliseconds: 60000,
-      onBrowserLog: (log) => console.log(`[BROWSER ${log.type}]`, log.text),
+      onBrowserLog: (log) => {
+        if (log.type === "error") console.log(`[BROWSER ${log.type}]`, log.text);
+      },
     });
     console.log("STILL:", file);
   }
@@ -93,6 +101,7 @@ if (stillsFrames) {
     imageFormat: "jpeg",
     jpegQuality: 90,
     frameRange,
+    port: renderPort,
     outputLocation: path.resolve(outPath),
     inputProps,
     concurrency: concArg,

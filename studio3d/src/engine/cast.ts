@@ -256,6 +256,14 @@ export class DynamicActor {
 
   update(frame: number, tSec: number, cam: THREE.PerspectiveCamera, sunPos: THREE.Vector3, lookMode: LookMode, pool: Pool) {
     const st = this.evalKey(frame);
+    const prevSt = this.evalKey(Math.max(0, frame - 1));
+    const nextSt = this.evalKey(frame + 1);
+    const dx = nextSt.pos[0] - prevSt.pos[0];
+    const dz = nextSt.pos[2] - prevSt.pos[2];
+    const mps = Math.hypot(dx, dz) * (FPS / 2); // instantaneous horizontal ground speed (m/s)
+    const startPos = this.spec.keys?.[0]?.pos ?? this.spec.pos;
+    const distTraveled = Math.hypot(st.pos[0] - startPos[0], st.pos[2] - startPos[2]);
+
     this.group.position.set(st.pos[0], st.pos[1], st.pos[2]);
 
     const camYaw = Math.atan2(cam.position.x - st.pos[0], cam.position.z - st.pos[2]);
@@ -267,15 +275,18 @@ export class DynamicActor {
     const l2 = light2D(camYaw, sunPos);
     const lid = lidAt(tSec, this.spec.seed, st.trigBlink);
 
-    const isMoving = st.pose === "march" || st.pose === "stroll";
-    const phRaw = isMoving ? ((tSec * (this.spec.speed ?? (st.pose === "march" ? 1.0 : 0.72)) + (this.spec.seed % 7) * 0.14) % 1) : 0;
+    // Zero moonwalking: only cycle walk legs when physically moving across ground, phase locked to arc distance!
+    const wantsWalk = st.pose === "march" || st.pose === "stroll";
+    const isMoving = wantsWalk && mps >= 0.25;
+    const effectivePose = wantsWalk && !isMoving ? "stand" : st.pose;
+    const phRaw = isMoving ? ((distTraveled / 1.55 + (this.spec.seed % 7) * 0.14) % 1) : 0;
     const phaseBin = isMoving ? Math.round(phRaw * 16) / 16 : 0;
     const lidBin = Math.round(lid * 4) / 4;
     const propKey = st.prop ?? "none";
 
     // Render crisp character card via Pool
     const viewTag = view.side !== 0 && isMoving ? `S${view.mirror ? "L" : "R"}` : "F";
-    const key = `act_${this.spec.id}_${cw}x${ch}_${viewTag}_${st.pose}_${st.expr}_${propKey}_${phaseBin}_${lidBin}_${Math.round(l2 / 30)}_${Math.round((st.wave ?? 0) * 4)}`;
+    const key = `act_${this.spec.id}_${cw}x${ch}_${viewTag}_${effectivePose}_${st.expr}_${propKey}_${phaseBin}_${lidBin}_${Math.round(l2 / 30)}_${Math.round((st.wave ?? 0) * 4)}`;
 
     const tex = pool.ask(key, cw, ch, ck, (p) => {
       if (view.side !== 0 && isMoving) {
@@ -286,13 +297,14 @@ export class DynamicActor {
         bodySide(p, this.outfit, {
           phase: phaseBin,
           expr: st.expr,
-          mode: st.pose === "march" ? "march" : "stand",
+          mode: effectivePose === "march" ? "march" : "stand",
+          stride: Math.min(1.15, Math.max(0.55, mps / 1.55)),
           blink: lidBin,
           light: l2,
           seed: this.spec.seed,
         });
       } else {
-        const frontMode = st.pose === "push" ? "stand" : st.pose;
+        const frontMode = effectivePose === "push" ? "stand" : effectivePose;
         bodyFront(p, this.outfit, {
           phase: phaseBin,
           expr: st.expr,

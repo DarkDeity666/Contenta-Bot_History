@@ -117,6 +117,15 @@ def get_whisper():
     return _whisper_inst
 
 
+def release_audio_models():
+    """Frees ONNX Kokoro + Whisper memory before launching headless WebGL GPU renderer."""
+    global _kokoro_inst, _whisper_inst
+    _kokoro_inst = None
+    _whisper_inst = None
+    import gc
+    gc.collect()
+
+
 def prepare_tts_text(text: str) -> str:
     """Normalizes punctuation and tricky historical names so TTS speaks cleanly without slurs."""
     s = text.replace("—", ", ").replace("–", ", ").replace("…", "...").replace("’", "'").replace("“", '"').replace("”", '"')

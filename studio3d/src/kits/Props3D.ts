@@ -78,16 +78,20 @@ export function buildPropObject(spec: PropSpec): THREE.Object3D {
       const cap = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.3, 4), mGold);
       cap.rotation.y = Math.PI / 4;
       cap.position.y = 12.1;
-      // Entrance portal & carved sandstone blocks
-      const gate = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 1.8), mDark);
-      gate.position.set(0, 1.5, 9.6);
-      const causeway = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.45, 10), mSandstone);
-      causeway.position.set(0, 0.22, 14.5);
-      root.add(base, body, cap, gate, causeway);
-      // Scattered heavy masonry blocks being hauled
-      for (let i = 0; i < 4; i++) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 1.15), mSandstone);
-        b.position.set(-4.5 + i * 2.8, 0.43, 12.5 + (i % 2) * 1.4);
+      // Stepped tomb entrance portal with limestone lintel & chevron blocks
+      const gateFrame = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.8, 1.2), mSandstone);
+      gateFrame.position.set(0, 1.8, 9.8);
+      const gate = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.0, 1.4), mDark);
+      gate.position.set(0, 1.4, 9.9);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.55, 1.5), mSandstone);
+      lintel.position.set(0, 3.35, 9.85);
+      const causeway = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.36, 4.5), mSandstone);
+      causeway.position.set(0, 0.18, 11.4);
+      root.add(base, body, cap, gateFrame, gate, lintel, causeway);
+      // Scattered heavy masonry blocks being hauled cleanly beside portal
+      for (let i = 0; i < 3; i++) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.78, 1.05), mSandstone);
+        b.position.set(-2.4 + i * 2.4, 0.39, 12.2 + (i % 2) * 0.8);
         b.rotation.y = (i * 0.25) % 0.6;
         root.add(b);
       }

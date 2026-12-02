@@ -69,8 +69,8 @@ def render_script_direct(
     full_narration: str,
     voice_preset: str = "kokoro_studio",
     script_id: Optional[str] = None,
-    scale: float = 1.0,
-    concurrency: int = 2,
+    scale: float = 0.67,
+    concurrency: int = 1,
 ) -> Dict[str, Any]:
     """
     Executes the full automated pipeline for ANY script:
@@ -112,6 +112,7 @@ def render_script_direct(
     # 3. Synthesize Scene-Synced Foley SFX + Score (-15 LUFS)
     is_dark = any(w in narration.lower() for w in ("hitler", "1933", "war", "molasses", "killed", "explosion", "disaster", "trapped", "crater"))
     mix_wav = audio_studio.finish_plan_soundtrack(v_st, words, duration, plan, sid, is_dark=is_dark)
+    audio_studio.release_audio_models()
 
     # 4. Render 3D Three.js Video via Remotion ANGLE GPU
     raw_mp4 = os.path.join(str(OUTPUT_DIR), f"raw_{sid}.mp4")
@@ -126,25 +127,40 @@ def render_script_direct(
         "--concurrency", str(concurrency),
     ]
     print(f"[*] Rendering 3D animated Short via Remotion Three.js GPU ({len(plan['shots'])} shots, scale={scale}, conc={concurrency})...", flush=True)
-    r_proc = subprocess.run(cmd_render, cwd=str(BASE_DIR), timeout=1800)
+    r_proc = subprocess.run(cmd_render, cwd=str(BASE_DIR), timeout=3600)
     if r_proc.returncode != 0 or not os.path.exists(raw_mp4):
         return {"success": False, "error": f"Remotion render exited with code {r_proc.returncode}"}
 
     # 5. Mux clean H.264 + AAC 192k Audio (-map 0:v:0 -map 1:a:0)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    cmd_mux = [
-        ffmpeg_exe, "-y",
-        "-i", raw_mp4,
-        "-i", mix_wav,
-        "-map", "0:v:0",
-        "-map", "1:a:0",
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-movflags", "+faststart",
-        "-shortest",
-        final_mp4,
-    ]
+    if scale < 0.99:
+        cmd_mux = [
+            ffmpeg_exe, "-y",
+            "-i", raw_mp4,
+            "-i", mix_wav,
+            "-vf", "scale=1080:1920:flags=lanczos",
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart",
+            "-shortest",
+            final_mp4,
+        ]
+    else:
+        cmd_mux = [
+            ffmpeg_exe, "-y",
+            "-i", raw_mp4,
+            "-i", mix_wav,
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-movflags", "+faststart",
+            "-shortest",
+            final_mp4,
+        ]
     print(f"[*] Muxing master 3D video + -15 LUFS soundtrack -> {final_mp4}...")
     m_proc = subprocess.run(cmd_mux, capture_output=True, text=True, timeout=180)
     if m_proc.returncode != 0 or not os.path.exists(final_mp4):

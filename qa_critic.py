@@ -15,7 +15,24 @@ import numpy as np
 from PIL import Image, ImageDraw
 import imageio_ffmpeg
 
-from story_planner import load_director_memory, save_director_memory
+from story_planner import load_director_memory, save_director_memory, project_to_ndc
+
+
+def verify_camera_coverage(plan: Dict[str, Any]) -> List[str]:
+    """Audits every shot keyframe to guarantee hero actors/props stay cleanly inside 9:16 frame."""
+    scene_map = {sc["id"]: sc for sc in plan.get("scenes", [])}
+    failures: List[str] = []
+    for sh in plan.get("shots", []):
+        sc = scene_map.get(sh["sceneId"], {})
+        targets = [t for t in sc.get("targets", []) if t[2] > -6.0]
+        if not targets:
+            continue
+        for k in sh.get("camKeys", []):
+            nx, ny, d = project_to_ndc(k["pos"], k["lookAt"], k.get("fov", 50), targets[0])
+            if d < 3.0 or abs(nx) > 0.82 or ny < -0.68 or ny > 0.82:
+                failures.append(f"Shot {sh['id']} f={k['f']} out of frame: ndc=({nx:.2f},{ny:.2f}), depth={d:.1f}")
+                break
+    return failures
 
 
 def _ffmpeg_bin() -> str:
@@ -144,6 +161,10 @@ def run_short_qa(video_path: str, out_dir: str, plan: Dict[str, Any]) -> Dict[st
     if silences:
         score -= 5
         issues.append(f"Long dead silences: {silences[:2]}")
+    cam_misses = verify_camera_coverage(plan)
+    if cam_misses:
+        score -= min(25, 8 * len(cam_misses))
+        issues.append(f"Off-frame hero shots: {cam_misses[:3]}")
 
     per_shot = []
     for s in shots_meta:

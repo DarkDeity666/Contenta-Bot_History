@@ -32,6 +32,17 @@ const StageScene: React.FC<StageLayerProps> = ({ plan, sceneSpec, shot, frame })
   const { gl, scene, camera, size } = useThree();
   const cam = camera as THREE.PerspectiveCamera;
 
+  const builtRef = useRef<{
+    worldGroup: THREE.Group;
+    propsGroup: THREE.Group;
+    propEntries: { spec: any; obj: THREE.Object3D }[];
+    actorsGroup: THREE.Group;
+    actors: DynamicActor[];
+    fxGroup: THREE.Group;
+    fxItems: DynamicFxItem[];
+    fgGroup: THREE.Group;
+  } | null>(null);
+
   const built = useMemo(() => {
     const worldGroup = buildBaseEnvironment(sceneSpec.env);
     const propsGroup = new THREE.Group();
@@ -55,7 +66,6 @@ const StageScene: React.FC<StageLayerProps> = ({ plan, sceneSpec, shot, frame })
       return f;
     });
 
-    // Optional lens foreground occluder (dark crisp leaf/beam/stone vignette corner!)
     const fgGroup = new THREE.Group();
     if (shot.foreground) {
       const fgSpec = {
@@ -66,23 +76,34 @@ const StageScene: React.FC<StageLayerProps> = ({ plan, sceneSpec, shot, frame })
         accent: "#161412",
         scale: shot.foreground.scale ?? 0.65,
       };
-      const fgMesh = buildPropObject(fgSpec);
-      fgGroup.add(fgMesh);
+      fgGroup.add(buildPropObject(fgSpec));
     }
 
     return { worldGroup, propsGroup, propEntries, actorsGroup, actors, fxGroup, fxItems, fgGroup };
   }, [sceneSpec, shot.id]);
 
-  // Attach/detach scene hierarchy cleanly
+  // Attach/detach ONLY geometry groups on shot change (zero EffectComposer recreation!)
   useEffect(() => {
-    const env = createEnvironmentController(scene, shot.look, {
-      water: sceneSpec.water,
-      waterY: sceneSpec.waterY,
-      clouds: sceneSpec.clouds,
-      stars: sceneSpec.stars,
-    });
-
+    builtRef.current = built;
     scene.add(built.worldGroup, built.propsGroup, built.actorsGroup, built.fxGroup, built.fgGroup);
+    gl.shadowMap.needsUpdate = true;
+    return () => {
+      scene.remove(built.worldGroup, built.propsGroup, built.actorsGroup, built.fxGroup, built.fgGroup);
+      for (const a of built.actors) a.dispose();
+      for (const f of built.fxItems) f.dispose();
+      if (builtRef.current === built) builtRef.current = null;
+    };
+  }, [built, gl, scene]);
+
+  // Create ONE persistent GPU EffectComposer + InkPass + LensBlur + Environment for entire video
+  useEffect(() => {
+    const hasWater = plan.scenes.some((s) => s.water);
+    const env = createEnvironmentController(scene, shot.look, {
+      water: hasWater,
+      waterY: hasWater ? -0.6 : -10,
+      clouds: true,
+      stars: true,
+    });
 
     const composer = new PPComposer(gl, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
     const renderPass = new RenderPass(scene, cam);
@@ -102,23 +123,26 @@ const StageScene: React.FC<StageLayerProps> = ({ plan, sceneSpec, shot, frame })
     composer.setSize(size.width, size.height);
     inkPass.setSize(size.width, size.height);
 
-    // Freeze shadow map updates per shot (updated once on mount/shot transition for 4x faster GPU frames!)
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
 
     composerRef.current = { composer, env, inkPass, lens, grade, grain };
 
     return () => {
-      scene.remove(built.worldGroup, built.propsGroup, built.actorsGroup, built.fxGroup, built.fgGroup);
-      for (const a of built.actors) a.dispose();
-      for (const f of built.fxItems) f.dispose();
       env.dispose();
       composer.dispose();
       inkPass.dispose();
       lens.dispose();
       composerRef.current = null;
     };
-  }, [built, gl, scene, cam, size.width, size.height, sceneSpec, shot.look]);
+  }, [gl, scene, cam]);
+
+  useEffect(() => {
+    const ctx = composerRef.current;
+    if (!ctx) return;
+    ctx.composer.setSize(size.width, size.height);
+    ctx.inkPass.setSize(size.width, size.height);
+  }, [size.width, size.height]);
 
   const composerRef = useRef<{
     composer: PPComposer;
@@ -131,7 +155,8 @@ const StageScene: React.FC<StageLayerProps> = ({ plan, sceneSpec, shot, frame })
 
   useFrame(() => {
     const ctx = composerRef.current;
-    if (!ctx) return;
+    const b = builtRef.current;
+    if (!ctx || !b) return;
 
     const c = evalCam(plan, frame, shot);
     cam.position.copy(c.pos);
@@ -146,35 +171,34 @@ const StageScene: React.FC<StageLayerProps> = ({ plan, sceneSpec, shot, frame })
     // Update foreground silhouette pinned cleanly in camera space
     if (shot.foreground) {
       const [ox, oy, oz] = shot.foreground.offset;
-      built.fgGroup.position.set(ox, oy, oz).applyQuaternion(cam.quaternion).add(cam.position);
-      built.fgGroup.rotation.copy(cam.rotation);
+      b.fgGroup.position.set(ox, oy, oz).applyQuaternion(cam.quaternion).add(cam.position);
+      b.fgGroup.rotation.copy(cam.rotation);
     }
 
     const tSec = frame / (plan.fps || 30);
-    const sunPos = ctx.env.update(shot.look, cam, c.look, tSec);
+    const sunPos = ctx.env.update(shot.look, cam, c.look, tSec, Boolean(sceneSpec.water));
 
     // Animate 3D props
-    for (const { spec, obj } of built.propEntries) {
+    for (const { spec, obj } of b.propEntries) {
       animatePropObject(obj, spec, frame);
     }
 
     // Update dynamic 2D-in-3D actors + FX
     POOL.frame();
-    for (const a of built.actors) a.update(frame, tSec, cam, sunPos, shot.look, POOL);
-    for (const f of built.fxItems) f.update(frame, cam, POOL);
+    for (const a of b.actors) a.update(frame, tSec, cam, sunPos, shot.look, POOL);
+    for (const f of b.fxItems) f.update(frame, cam, POOL);
     POOL.flush();
 
     noInkFallback(scene);
     scene.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && o.parent === built.fgGroup) o.layers.set(NOINK);
+      if ((o as THREE.Mesh).isMesh && o.parent === b.fgGroup) o.layers.set(NOINK);
     });
 
     // Update LensBlur focal distance + cInf, Grade & Film Grain
-    // Snap focus smoothly onto nearest visible hero actor (or lookAt) so characters stay razor sharp
     let heroDist = c.dof[0];
-    if (built.actors.length > 0) {
+    if (b.actors.length > 0) {
       let best = Infinity;
-      for (const a of built.actors) {
+      for (const a of b.actors) {
         const d = cam.position.distanceTo(a.group.position);
         const toActor = new THREE.Vector3().subVectors(a.group.position, cam.position).normalize();
         const camFwd = new THREE.Vector3().subVectors(c.look, cam.position).normalize();
@@ -219,7 +243,7 @@ const CaptionsOverlay: React.FC<{ plan: ShortPlan; frame: number; width: number;
   const active = chunks.find((ch) => tSec >= ch.start - 0.04 && tSec <= ch.end + 0.14);
   if (!active) return null;
 
-  const fontSize = Math.round(height * 0.046);
+  const fontSize = Math.round(height * 0.039);
   const strokePx = Math.max(4, Math.round(fontSize * 0.14));
 
   return (
@@ -228,7 +252,7 @@ const CaptionsOverlay: React.FC<{ plan: ShortPlan; frame: number; width: number;
         position: "absolute",
         left: 0,
         right: 0,
-        top: `${Math.round(height * 0.68)}px`,
+        top: `${Math.round(height * 0.81)}px`,
         display: "flex",
         justifyContent: "center",
         alignItems: "center",
@@ -290,41 +314,28 @@ export const DynamicShort: React.FC<DynamicShortProps & Record<string, unknown>>
   }, [plan.shots, frame]);
 
   const curShot = plan.shots[curIdx];
-  const prevShot = curIdx > 0 ? plan.shots[curIdx - 1] : null;
-  const xfadeLen = curShot.transition === "xfade" ? (curShot.xfadeFrames ?? 9) : 0;
-  const inXfade = prevShot !== null && xfadeLen > 0 && frame < curShot.startFrame + xfadeLen;
-  const xfadeOpacity = inXfade ? smooth(curShot.startFrame, curShot.startFrame + xfadeLen, frame) : 1;
+  const xfadeLen = curShot.transition === "xfade" ? Math.min(6, curShot.xfadeFrames ?? 6) : 0;
+  const inXfade = curIdx > 0 && xfadeLen > 0 && frame < curShot.startFrame + xfadeLen;
+  const xfadeOpacity = inXfade ? 0.35 + 0.65 * smooth(curShot.startFrame, curShot.startFrame + xfadeLen, frame) : 1;
 
-  // 4-frame peak white flash cut (reference style!)
+  // 4-frame subtle flash cut (never 100% blank white frame)
   let flashOpacity = 0;
   if (curShot.transition === "flash" && frame >= curShot.startFrame && frame < curShot.startFrame + 5) {
     const dt = frame - curShot.startFrame;
-    flashOpacity = dt === 0 ? 0.65 : dt === 1 ? 1.0 : Math.max(0, 1 - (dt - 1) / 3.5);
+    flashOpacity = dt === 0 ? 0.38 : dt === 1 ? 0.62 : Math.max(0, 0.62 * (1 - (dt - 1) / 3.0));
   } else if (
     curIdx + 1 < plan.shots.length &&
     plan.shots[curIdx + 1].transition === "flash" &&
     frame >= plan.shots[curIdx + 1].startFrame - 2
   ) {
     const dt = plan.shots[curIdx + 1].startFrame - frame;
-    flashOpacity = dt === 1 ? 0.7 : 0.35;
+    flashOpacity = dt === 1 ? 0.45 : 0.22;
   }
 
   const sceneFor = (shot: ShotSpec) => plan.scenes.find((sc) => sc.id === shot.sceneId) ?? plan.scenes[0];
 
   return (
-    <AbsoluteFill style={{ backgroundColor: "#0e121b", overflow: "hidden" }}>
-      {inXfade && prevShot && (
-        <AbsoluteFill style={{ opacity: 1 }}>
-          <ThreeCanvas
-            width={width}
-            height={height}
-            gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}
-          >
-            <StageScene plan={plan} sceneSpec={sceneFor(prevShot)} shot={prevShot} frame={frame} />
-          </ThreeCanvas>
-        </AbsoluteFill>
-      )}
-
+    <AbsoluteFill style={{ backgroundColor: "#141824", overflow: "hidden" }}>
       <AbsoluteFill style={{ opacity: xfadeOpacity }}>
         <ThreeCanvas
           width={width}

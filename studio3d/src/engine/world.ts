@@ -120,14 +120,13 @@ export function createEnvironmentController(
   sun.shadow.camera.bottom = -45;
   scene.add(hemi, sun, sun.target);
 
-  // Optional clouds
   const cloudGroup = new THREE.Group();
   cloudGroup.layers.set(NOINK);
+  cloudGroup.visible = lookMode !== "space" && lookMode !== "underwater";
   const cloudSprites: THREE.Sprite[] = [];
-  if (options.clouds !== false && lookMode !== "space" && lookMode !== "underwater") {
-    const pal = lookMode === "golden" ? CLOUD_GOLD : CLOUD_DAY;
+  if (options.clouds !== false) {
     for (let i = 0; i < 8; i++) {
-      const tex = cloudHD(i + 1, pal);
+      const tex = cloudHD(i + 1, CLOUD_DAY);
       const sm = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.92 });
       const sp = new THREE.Sprite(sm);
       const ang = (i / 8) * Math.PI * 2;
@@ -176,9 +175,13 @@ export function createEnvironmentController(
 
   let curLook: LookMode | null = null;
 
-  const update = (mode: LookMode, cam: THREE.PerspectiveCamera, lookTarget: THREE.Vector3, tSec: number) => {
+  const update = (mode: LookMode, cam: THREE.PerspectiveCamera, lookTarget: THREE.Vector3, tSec: number, showWater?: boolean) => {
     const L = LIGHTS[mode];
     const LK = LOOK[mode];
+    const showClouds = mode !== "space" && mode !== "underwater";
+    cloudGroup.visible = showClouds;
+    for (const sp of cloudSprites) sp.visible = showClouds;
+    if (waterMesh && showWater !== undefined) waterMesh.visible = showWater;
 
     skyMesh.position.copy(cam.position);
     // Sun relative to camera axis (stable across shot!)
@@ -213,7 +216,14 @@ export function createEnvironmentController(
       LK.sky.c.forEach((hex, idx) => (sCols[idx].value as THREE.Color).copy(untone(lin(hex))));
       (skyUniforms.sunCol.value as THREE.Color).copy(untone(lin(L.sunDisc !== "#000000" ? L.sunDisc : L.sunCol)));
       skyUniforms.sunVis.value = mode === "golden" || mode === "night" || mode === "space" || mode === "underwater" ? 1 : 0;
-      skyUniforms.starStrength.value = options.stars || mode === "space" ? 1.4 : mode === "night" ? 0.85 : 0;
+      skyUniforms.starStrength.value = mode === "space" ? 1.4 : mode === "night" ? 0.85 : 0;
+
+      // Sync cloud palette dynamically when crossing day <-> golden <-> storm
+      const cloudPal = mode === "golden" ? CLOUD_GOLD : CLOUD_DAY;
+      cloudSprites.forEach((sp, idx) => {
+        sp.material.map = cloudHD(idx + 1, cloudPal);
+        sp.material.needsUpdate = true;
+      });
 
       // Update Nafay twoTone world lighting + cardShade character lighting uniforms
       TONE.uLitCol.value.set(...L.lit);
@@ -253,9 +263,11 @@ export function createEnvironmentController(
   };
 
   const dispose = () => {
+    scene.remove(skyMesh, cloudGroup, hemi, sun, sun.target);
     skyGeo.dispose();
     skyMat.dispose();
     if (waterMesh) {
+      scene.remove(waterMesh);
       waterMesh.geometry.dispose();
       waterMat?.dispose();
     }
