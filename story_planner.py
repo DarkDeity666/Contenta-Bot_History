@@ -11,6 +11,7 @@ import json
 import math
 from typing import Dict, Any, List, Tuple, Optional
 from config import BASE_DIR
+import story_worlds
 
 MEMORY_PATH = os.path.join(str(BASE_DIR), "director_memory.json")
 
@@ -91,12 +92,17 @@ def split_clauses(script_text: str, words: List[Dict[str, Any]], total_dur: floa
     return clauses
 
 
-def _classify_clause_visual(clause_text: str, full_script: str, clause_idx: int) -> Dict[str, Any]:
+def _classify_clause_visual(clause_text: str, full_script: str, clause_idx: int, total_clauses: int = 16) -> Dict[str, Any]:
     """
-    Maps any spoken clause to a compact 9:16-framed 3D diorama scene.
-    Every preset keeps primary hero actors within |x| <= 1.15m, z = 1.0..2.2m,
-    and hero props centered behind them so 100% of frames show what is being spoken.
+    Maps any spoken clause to a 3D diorama scene.
+    Prioritizes today's 10 historical directors via story_worlds, falling back cleanly
+    to legacy documentary kits without flat front-only repetition.
     """
+    is_last = clause_idx >= max(1, total_clauses - 1)
+    custom_vis = story_worlds.classify_today_topic_clause(clause_text, full_script, clause_idx, is_last)
+    if custom_vis is not None:
+        return custom_vis
+
     t = clause_text.lower()
     ctx = full_script.lower()
 
@@ -458,7 +464,7 @@ def project_to_ndc(cam_pos: List[float], look_at: List[float], fov_deg: float, p
 def _fit_keyframe(cam_pos: List[float], look_at: List[float], fov_deg: float, targets: List[List[float]]) -> Tuple[List[float], float]:
     """
     Mathematically guarantees ALL foreground hero targets sit comfortably inside the
-    9:16 frame (|ndc_x| <= 0.72, -0.58 <= ndc_y <= 0.75, depth >= 4.5m).
+    9:16 frame (|ndc_x| <= 0.78, -0.64 <= ndc_y <= 0.80, depth >= 4.2m).
     Pulls camera backward cleanly & opens FOV if any target risks clipping off-screen!
     """
     pos = list(cam_pos)
@@ -471,56 +477,80 @@ def _fit_keyframe(cam_pos: List[float], look_at: List[float], fov_deg: float, ta
         all_ok = True
         for pt in targets:
             nx, ny, depth = project_to_ndc(pos, look_at, fov, pt)
-            if depth < 4.2 or abs(nx) > 0.72 or ny < -0.58 or ny > 0.78:
+            if depth < 4.0 or abs(nx) > 0.78 or ny < -0.64 or ny > 0.80:
                 all_ok = False
                 break
         if all_ok:
             break
         dx, dy, dz = pos[0] - look_at[0], pos[1] - look_at[1], pos[2] - look_at[2]
-        pos = [look_at[0] + dx * 1.12, max(1.4, look_at[1] + dy * 1.06), look_at[2] + dz * 1.14]
-        fov = min(58.0, fov + 1.5)
+        pos = [look_at[0] + dx * 1.12, max(1.3, look_at[1] + dy * 1.06), look_at[2] + dz * 1.14]
+        fov = min(62.0, fov + 1.5)
 
     return ([round(pos[0], 2), round(pos[1], 2), round(pos[2], 2)], round(fov, 2))
 
 
-def _cam_move_for_shot(shot_id: int, start_f: int, end_f: int, targets: List[List[float]]) -> Tuple[List[Dict[str, Any]], List[float], float]:
+def _cam_move_for_shot(
+    shot_id: int,
+    start_f: int,
+    end_f: int,
+    targets: List[List[float]],
+    cam_style: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], List[float], float]:
     """
-    Generates smooth, continuous, subject-locked camera keyframes verified via 3D Frustum Projection
-    so NO frame ever points at empty space!
+    Generates diverse, cinematic 3D camera choreography (8 styles) so background 3D
+    architecture & environment shine instead of flat front-only character close-ups!
     """
-    # Center focus firmly on foreground hero subjects + slight upward tilt so monuments & sky frame beautifully!
     fg_targets = [t for t in targets if t[2] > -6.0] or targets[:2]
     cx = sum(t[0] for t in fg_targets) / max(1, len(fg_targets))
-    cy = 2.35
     cz = sum(t[2] for t in fg_targets) / max(1, len(fg_targets))
-    focus_pt = [round(cx, 2), round(cy, 2), round(cz - 1.5, 2)]
 
-    mid_f = start_f + max(6, int((end_f - start_f) * 0.45))
-    # Low-to-mid heroic angles looking gently up so BOTH foreground cast AND full monuments + sky are visible
-    patterns = [
-        ([-2.2, 0.2, 11.2], [-0.8, 0.0, 9.2], 52, 48, "out"),
-        ([2.6, 0.3, 10.8], [0.9, 0.1, 9.0], 52, 48, "smooth"),
-        ([-1.5, -0.4, 10.0], [-0.4, -0.2, 8.4], 54, 49, "out"),
-        ([2.0, 1.2, 11.4], [0.7, 0.5, 9.2], 52, 48, "smooth"),
-        ([1.4, 0.0, 9.8], [0.4, -0.1, 8.2], 50, 47, "out"),
+    styles = {
+        "establishing_crane": ([-4.2, 6.4, 16.5], [1.2, 3.8, 12.8], [0.0, 2.8, -4.0], 56, 50, "out", -2.0),
+        "confrontation_34": ([4.4, 2.2, 10.2], [2.8, 2.0, 8.6], [cx, 1.9, cz - 2.0], 50, 46, "smooth", -1.4),
+        "low_heroic_up": ([-3.6, 1.25, 11.4], [-1.8, 1.45, 9.6], [cx, 2.95, cz - 3.0], 54, 48, "out", -1.8),
+        "prop_hero_focus": ([1.8, 2.5, 11.2], [0.4, 2.2, 8.8], [targets[0][0], max(1.8, targets[0][1]), targets[0][2]], 52, 45, "smooth", -2.2),
+        "side_tracking": ([-4.4, 2.4, 11.8], [2.4, 2.3, 11.5], [cx, 2.1, cz - 1.5], 50, 48, "linear", -0.8),
+        "battle_sweep": ([-5.0, 4.4, 14.2], [3.4, 2.6, 10.6], [cx, 2.5, cz - 3.5], 56, 50, "out", -1.8),
+        "dramatic_push": ([0.8, 2.1, 11.6], [0.2, 1.9, 8.6], [cx, 2.0, cz - 1.2], 52, 43, "smooth", -2.4),
+        "question_pullback": ([-1.5, 2.1, 9.8], [0.8, 4.8, 14.6], [cx, 2.6, cz - 3.0], 48, 56, "smooth", 1.8),
+    }
+
+    default_order = [
+        "establishing_crane",
+        "confrontation_34",
+        "low_heroic_up",
+        "prop_hero_focus",
+        "side_tracking",
+        "battle_sweep",
+        "dramatic_push",
     ]
-    d0, d1, f0, f1, ease = patterns[shot_id % len(patterns)]
+    chosen = cam_style if cam_style in styles else default_order[shot_id % len(default_order)]
+    d0, d1, focus_raw, f0, f1, ease, pzoom = styles[chosen]
 
-    raw_p0 = [cx + d0[0], cy + d0[1], cz + d0[2]]
-    raw_p1 = [cx + d1[0], cy + d1[1], cz + d1[2]]
-    raw_p2 = [cx + d1[0] * 0.7, cy + d1[1] + 0.15, cz + d1[2] - 0.65]
+    # Alternate left/right mirror polarity on odd shots for lively visual variety
+    pol = -1.0 if (shot_id % 2 == 1 and chosen in ("confrontation_34", "low_heroic_up", "side_tracking", "battle_sweep")) else 1.0
+    focus_pt = [round(focus_raw[0], 2), round(focus_raw[1], 2), round(focus_raw[2], 2)]
+
+    raw_p0 = [focus_pt[0] + d0[0] * pol, max(1.1, d0[1]), cz + d0[2]]
+    raw_p1 = [focus_pt[0] + d1[0] * pol, max(1.1, d1[1]), cz + d1[2]]
+    mid_f = start_f + max(6, int((end_f - start_f) * 0.48))
 
     p0, ff0 = _fit_keyframe(raw_p0, focus_pt, f0, fg_targets)
     p1, ff1 = _fit_keyframe(raw_p1, focus_pt, f1, fg_targets)
-    p2, ff2 = _fit_keyframe(raw_p2, focus_pt, max(45, ff1 - 1.8), fg_targets)
+    p2_raw = [
+        p1[0] + (p1[0] - p0[0]) * 0.25,
+        max(1.1, p1[1] + (p1[1] - p0[1]) * 0.2),
+        p1[2] + (0.6 if chosen == "question_pullback" else -0.55),
+    ]
+    p2, ff2 = _fit_keyframe(p2_raw, focus_pt, min(60.0, max(42.0, ff1 + (1.5 if chosen == "question_pullback" else -1.5))), fg_targets)
 
     keys = [
         {"f": start_f, "pos": p0, "lookAt": focus_pt, "fov": ff0},
         {"f": mid_f, "pos": p1, "lookAt": focus_pt, "fov": ff1, "ease": ease},
         {"f": end_f - 1, "pos": p2, "lookAt": focus_pt, "fov": ff2, "ease": "smooth"},
     ]
-    drift = [0.12 * (1 if shot_id % 2 == 0 else -1), 0.03, -0.32]
-    return keys, drift, -1.6
+    drift = [round(0.18 * pol, 2), 0.04, -0.30 if chosen != "question_pullback" else 0.35]
+    return keys, drift, pzoom
 
 
 def build_short_plan_from_script(
@@ -552,7 +582,7 @@ def build_short_plan_from_script(
         if e_frame <= s_frame:
             continue
 
-        vis = _classify_clause_visual(cl["text"], script_text, idx)
+        vis = _classify_clause_visual(cl["text"], script_text, idx, len(clauses))
         scene_id = f"sc_{idx + 1}_{vis['env']}"
 
         shot_fx = []
@@ -566,28 +596,44 @@ def build_short_plan_from_script(
         shot_dur_s = max(0.5, (e_frame - s_frame) / fps)
         for ai, act in enumerate(vis.get("actors", [])):
             a = dict(act)
-            if ai == 0:
+            if ai == 0 or (len(vis.get("actors", [])) > 1 and idx % 2 == 1 and ai == 1):
                 a["talkAt"] = [[s_frame, e_frame]]
             p0 = list(a["pos"])
             if a.get("pose") in ("march", "stroll"):
                 # Lock ground travel distance cleanly to real walking velocity (1.35 m/s) -> ZERO sliding in place!
-                dist = 1.35 * shot_dur_s
+                dist = min(3.8, 1.35 * shot_dur_s)
                 dir_x = 1.0 if a.get("facing", 0) >= 0 else -1.0
                 p1 = [round(p0[0] + dir_x * dist, 2), p0[1], p0[2]]
+                mid_pos = [round((p0[0] + p1[0]) * 0.5, 2), p0[1], p0[2]]
+                wv = a.get("wave")
+                k_mid = {"f": (s_frame + e_frame) // 2, "pos": mid_pos, "facing": a.get("facing", 0), "pose": a["pose"], "tilt": 2.0}
+                if wv is not None:
+                    k_mid["wave"] = wv
                 a["keys"] = [
-                    {"f": s_frame, "pos": p0, "facing": a.get("facing", 0), "pose": a["pose"]},
-                    {"f": e_frame, "pos": p1, "facing": a.get("facing", 0), "pose": a["pose"]},
+                    {"f": s_frame, "pos": p0, "facing": a.get("facing", 0), "pose": a["pose"], "wave": (wv * 0.3 if wv is not None else None)},
+                    k_mid,
+                    {"f": e_frame, "pos": p1, "facing": a.get("facing", 0), "pose": a["pose"], "wave": (wv * 0.5 if wv is not None else None)},
                 ]
             else:
-                # Lively natural speaking tilt & gesture (only wave empty hand when not holding a prop!)
-                tilt_a = 3.2 if ai == 0 else -2.0
-                mid_k = {"f": (s_frame + e_frame) // 2, "pos": p0, "facing": a.get("facing", 0), "pose": a.get("pose", "stand"), "tilt": tilt_a}
-                if not a.get("prop"):
-                    mid_k["wave"] = 0.25 if ai == 0 else -0.15
+                # Lively speaking tilt, head reaction & interactive prop gesture!
+                tilt_a = 3.5 if ai == 0 else -2.5
+                wv = a.get("wave")
+                mid_k: Dict[str, Any] = {
+                    "f": (s_frame + e_frame) // 2,
+                    "pos": p0,
+                    "facing": a.get("facing", 0),
+                    "pose": a.get("pose", "stand"),
+                    "tilt": tilt_a,
+                    "headTilt": 3.5 if ai == 0 else -3.0,
+                }
+                if wv is not None:
+                    mid_k["wave"] = wv
+                elif not a.get("prop"):
+                    mid_k["wave"] = 0.35 if ai == 0 else -0.2
                 a["keys"] = [
-                    {"f": s_frame, "pos": p0, "facing": a.get("facing", 0), "pose": a.get("pose", "stand"), "tilt": 0.0},
+                    {"f": s_frame, "pos": p0, "facing": a.get("facing", 0), "pose": a.get("pose", "stand"), "tilt": 0.0, "wave": 0.1 if wv is not None else None},
                     mid_k,
-                    {"f": e_frame, "pos": p0, "facing": a.get("facing", 0), "pose": a.get("pose", "stand"), "tilt": 0.0},
+                    {"f": e_frame, "pos": p0, "facing": a.get("facing", 0), "pose": a.get("pose", "stand"), "tilt": 0.0, "wave": 0.15 if wv is not None else None},
                 ]
             shot_actors.append(a)
 
@@ -606,7 +652,7 @@ def build_short_plan_from_script(
         })
 
         targets = vis.get("targets") or [list(a["pos"]) for a in shot_actors] or [[0, 1.6, 0]]
-        cam_keys, drift, p_zoom = _cam_move_for_shot(idx, s_frame, e_frame, targets)
+        cam_keys, drift, p_zoom = _cam_move_for_shot(idx, s_frame, e_frame, targets, cam_style=vis.get("camStyle"))
         env_changed = prev_env is not None and prev_env != vis["env"]
         transition = "flash" if (env_changed and idx % 2 == 1) else ("xfade" if env_changed else "cut")
         prev_env = vis["env"]
@@ -652,30 +698,43 @@ def build_short_plan_from_script(
 
 def generate_youtube_metadata(title_hint: str, script_text: str) -> Dict[str, Any]:
     clean_hint = re.sub(r"[^a-zA-Z0-9\s':,\-!?]", "", (title_hint or "").strip())
-    first_line = script_text.strip().split(".")[0].strip()
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", script_text.strip()) if s.strip()]
+    first_line = sentences[0] if sentences else script_text.strip()[:120]
+    last_line = sentences[-1] if len(sentences) > 1 else ""
     if not clean_hint:
-        clean_hint = first_line[:62].rstrip(" ,;:")
+        clean_hint = first_line[:74].rstrip(" ,;:")
 
-    yt_title = clean_hint if len(clean_hint) <= 68 else clean_hint[:65].rstrip() + "..."
-    if "#shorts" not in yt_title.lower() and len(yt_title) <= 58:
-        yt_title = f"{yt_title} #shorts"
+    if len(clean_hint) <= 88:
+        yt_title = clean_hint if "#shorts" in clean_hint.lower() else f"{clean_hint} #Shorts"
+    else:
+        yt_title = clean_hint[:85].rsplit(" ", 1)[0] + " #Shorts"
 
     words = [w.lower() for w in re.findall(r"\b[a-zA-Z]{4,}\b", script_text)]
     freq: Dict[str, int] = {}
-    stop = {"that", "this", "with", "from", "they", "were", "have", "been", "into", "when", "what", "about", "there", "their", "more", "than", "then", "also", "even", "much", "just", "over"}
+    stop = {"that", "this", "with", "from", "they", "were", "have", "been", "into", "when", "what", "about", "there", "their", "more", "than", "then", "also", "even", "much", "just", "over", "would", "could", "after", "became", "against", "between", "people"}
     for w in words:
         if w not in stop:
             freq[w] = freq.get(w, 0) + 1
     top_kw = [k for k, _ in sorted(freq.items(), key=lambda kv: -kv[1])[:8]]
 
-    tags = ["history", "historyshorts", "animatedhistory", "shorts", "timeriddles"] + top_kw
-    desc = (
-        f"{clean_hint}\n\n"
-        f"{first_line}.\n\n"
-        f"#shorts #history #animation #facts #" + " #".join(top_kw[:4])
-    )
+    mid_summary = " ".join(sentences[1:4]) if len(sentences) > 3 else " ".join(sentences[1:])
+    tags = ["history", "historydocumentary", "animatedhistory", "timeriddles", "historicalfacts", "shorts"] + top_kw
+    desc_parts = [
+        f"{clean_hint}",
+        "",
+        first_line,
+    ]
+    if mid_summary:
+        desc_parts.extend(["", mid_summary])
+    if last_line and last_line not in mid_summary and last_line != first_line:
+        desc_parts.extend(["", f"Question for you: {last_line}"])
+    desc_parts.extend([
+        "",
+        "Full animated 3D historical breakdown on Time Riddles.",
+        f"#History #AnimatedHistory #TimeRiddles #HistoryFacts #Documentary #Shorts #" + " #".join(top_kw[:5]),
+    ])
     return {
         "youtube_title": yt_title,
-        "description": desc,
+        "description": "\n".join(desc_parts),
         "tags": tags[:15],
     }

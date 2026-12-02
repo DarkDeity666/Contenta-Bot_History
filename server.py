@@ -18,6 +18,7 @@ import story_planner
 
 WEB_DIR = BASE_DIR / "web"
 SCRIPTS_CACHE_FILE = OUTPUT_DIR / "scripts_vault.json"
+TODAY_BATCH_FILE = OUTPUT_DIR / "today_batch.json"
 
 cached_scripts: List[Dict[str, Any]] = []
 
@@ -173,17 +174,65 @@ async def api_render_direct(request):
 
 
 async def api_get_videos(request):
+    scope = (request.query.get("scope") or "today").lower()
+    today_items: List[Dict[str, Any]] = []
+    if TODAY_BATCH_FILE.exists():
+        try:
+            today_items = json.load(open(TODAY_BATCH_FILE, "r", encoding="utf-8"))
+        except Exception:
+            today_items = []
+    today_map = {it.get("video_filename"): it for it in today_items if it.get("video_filename")}
+
     videos = []
+    if scope == "today" and today_items:
+        for idx, it in enumerate(today_items):
+            name = it.get("video_filename", "")
+            file = OUTPUT_DIR / name
+            if not name or not file.exists():
+                continue
+            stat = file.stat()
+            size_mb = round(stat.st_size / (1024 * 1024), 2)
+            sid = it.get("script_id") or name.replace("short_", "").replace(".mp4", "")
+            qa_info = it.get("qa")
+            if not qa_info:
+                qa_sum_file = OUTPUT_DIR / f"qa_{sid}" / "summary.json"
+                if qa_sum_file.exists():
+                    try:
+                        qa_info = json.load(open(qa_sum_file, "r", encoding="utf-8"))
+                    except Exception:
+                        pass
+            videos.append({
+                "index": idx + 1,
+                "is_today": True,
+                "filename": name,
+                "title": it.get("title") or name,
+                "url": f"/media/{name}",
+                "size_mb": size_mb,
+                "duration": it.get("duration"),
+                "suggested_title": it.get("youtube_title") or it.get("title"),
+                "suggested_desc": it.get("description") or "",
+                "tags": it.get("tags") or ["history", "shorts", "animation"],
+                "qa_score": qa_info.get("score") if qa_info else None,
+                "lufs": qa_info.get("lufs") if qa_info else None,
+                "uploaded_video_id": it.get("uploaded_video_id"),
+            })
+        return web.json_response({"videos": videos, "scope": "today", "today_count": len(videos)})
+
     if OUTPUT_DIR.exists():
         for file in sorted(OUTPUT_DIR.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True):
             name = file.name
             if name.startswith("raw_"):
+                continue
+            if scope == "today" and today_map and name not in today_map:
+                continue
+            if scope == "archive" and name in today_map:
                 continue
             stat = file.stat()
             size_mb = round(stat.st_size / (1024 * 1024), 2)
 
             sid = name.replace("short_", "").replace("history_short_", "").replace(".mp4", "")
             matched = next((s for s in cached_scripts if s.get("id") == sid), None)
+            t_item = today_map.get(name)
             qa_sum_file = OUTPUT_DIR / f"qa_{sid}" / "summary.json"
             qa_info = None
             if qa_sum_file.exists():
@@ -192,12 +241,13 @@ async def api_get_videos(request):
                 except Exception:
                     pass
 
-            clean_title = matched["title"] if matched else sid.replace("_", " ").title()
-            yt_title = (matched.get("suggested_title") if matched else None) or f"{clean_title[:64]} #shorts"
-            yt_desc = (matched.get("suggested_desc") if matched else None) or f"{clean_title}\n\n#shorts #history #animation"
-            tags = (matched.get("tags") if matched else None) or ["history", "shorts", "animation"]
+            clean_title = (t_item["title"] if t_item else None) or (matched["title"] if matched else sid.replace("_", " ").title())
+            yt_title = (t_item.get("youtube_title") if t_item else None) or (matched.get("suggested_title") if matched else None) or f"{clean_title[:84]} #Shorts"
+            yt_desc = (t_item.get("description") if t_item else None) or (matched.get("suggested_desc") if matched else None) or f"{clean_title}\n\n#History #Shorts #Animation"
+            tags = (t_item.get("tags") if t_item else None) or (matched.get("tags") if matched else None) or ["history", "shorts", "animation"]
 
             videos.append({
+                "is_today": name in today_map,
                 "filename": name,
                 "title": clean_title,
                 "url": f"/media/{name}",
@@ -208,7 +258,7 @@ async def api_get_videos(request):
                 "qa_score": qa_info.get("score") if qa_info else None,
                 "lufs": qa_info.get("lufs") if qa_info else None,
             })
-    return web.json_response({"videos": videos})
+    return web.json_response({"videos": videos, "scope": scope, "today_count": len(today_map)})
 
 
 async def api_youtube_status(request):
@@ -299,6 +349,19 @@ async def api_upload_execute(request):
         )
         if res_dict.get("success"):
             vid = res_dict.get("video_id")
+            if TODAY_BATCH_FILE.exists():
+                try:
+                    items = json.load(open(TODAY_BATCH_FILE, "r", encoding="utf-8"))
+                    changed = False
+                    for it in items:
+                        if it.get("video_filename") == video_filename:
+                            it["uploaded_video_id"] = vid
+                            changed = True
+                    if changed:
+                        with open(TODAY_BATCH_FILE, "w", encoding="utf-8") as f:
+                            json.dump(items, f, indent=2, ensure_ascii=False)
+                except Exception:
+                    pass
             return web.json_response({"success": True, "video_id": vid, "video_url": f"https://youtube.com/shorts/{vid}"})
         return web.json_response({"success": False, "error": res_dict.get("error", "Upload failed")}, status=400)
     except Exception as e:

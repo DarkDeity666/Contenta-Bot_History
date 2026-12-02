@@ -644,13 +644,13 @@ def build_plan_sfx(dur: float, plan: Dict[str, Any], v_ref: float) -> np.ndarray
         elif env in ("underwater_wreck", "london_sewer"):
             bed = S.water_bed(sdur, r, 0.9, 0.7)
             lvl = -25.0
-        elif env in ("viking_fjord", "jurassic_coast", "roman_harbor", "aztec_lake"):
-            bed = S.water_bed(sdur, r, 0.65, 0.5) + S.breeze(sdur, r, 0.8, 0.1, 750) * 0.5
-            lvl = -26.0
-        elif env in ("siberia_forest", "jungle_outpost", "highway_tree"):
+        elif env in ("viking_fjord", "jurassic_coast", "roman_harbor", "aztec_lake", "north_atlantic", "constantinople_walls"):
+            bed = S.water_bed(sdur, r, 0.72, 0.55) + S.breeze(sdur, r, 0.85, 0.12, 750) * 0.5
+            lvl = -25.0
+        elif env in ("siberia_forest", "jungle_outpost", "highway_tree", "congo_jungle", "haiti_plantation"):
             bed = S.breeze(sdur, r, 0.9, 0.14, 820) + dsp.pan(S.bird_chirps(sdur, r, 0.45, "sparrow") * 0.14, 0.4)
             lvl = -27.0
-        elif env in ("boston_street", "town_bridge", "courtroom", "oxford_quad"):
+        elif env in ("boston_street", "town_bridge", "courtroom", "oxford_quad", "salem_village", "paris_revolution", "hiroshima_city", "roman_senate", "palace_hall"):
             bed = S.breeze(sdur, r, 0.55, 0.1, 650) + S.applause(sdur, r, 8) * 0.04
             lvl = -28.0
         else:  # giza / desert / highway / railroad
@@ -689,6 +689,13 @@ def build_plan_sfx(dur: float, plan: Dict[str, Any], v_ref: float) -> np.ndarray
                 for k_t in range(3):
                     if t0 + 0.2 + k_t * 0.45 < t1:
                         _place_norm(out, send, S.clink(r, 3200, 0.08), t0 + 0.2 + k_t * 0.45, -18.5, v_ref, pan_val=0.15)
+            elif pk in ("siege_cannon", "cannon", "mushroom_cloud"):
+                boom = S.whoosh(min(1.6, sdur), r, 0.65, 60, 420, 1.3, 0.12, 0.8) + S.wood_crack(r) * 0.55
+                _place_norm(out, send, boom, t0 + 0.12, -10.5, v_ref, pan_val=0.0, send_amt=0.28)
+            elif pk == "guillotine":
+                _place_norm(out, send, S.clink(r, 2400, 0.22), t0 + min(0.8, sdur * 0.55), -13.0, v_ref, pan_val=0.0, send_amt=0.22)
+            elif pk in ("iceberg", "titanic_ship", "warship_on_rollers"):
+                _place_norm(out, send, S.creak(min(0.9, sdur * 0.7), r, 75, 150, S.WOOD), t0 + 0.15, -14.5, v_ref, pan_val=-0.2, send_amt=0.2)
 
         for fx_item in sc.get("fx", []):
             fk = fx_item.get("kind", "")

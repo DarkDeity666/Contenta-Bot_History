@@ -678,6 +678,378 @@ export function buildPropObject(spec: PropSpec): THREE.Object3D {
       break;
     }
 
+    case "senate_dais": {
+      const mMarble = toonMat("#f2eadb", { map: stoneHD("copeHD") });
+      const mGold = toonMat("#e2b846", { shininess: 75 });
+      const mRed = toonMat("#a62928");
+      const step1 = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.6, 5.2), mMarble);
+      step1.position.y = 0.3;
+      const step2 = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.6, 3.8), mMarble);
+      step2.position.set(0, 0.9, -0.4);
+      const throne = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.2, 1.2), mGold);
+      throne.position.set(0, 2.2, -1.0);
+      const cushion = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.35, 1.1), mRed);
+      cushion.position.set(0, 1.9, -0.8);
+      const bannerPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.5, 10), mGold);
+      bannerPole.position.set(-2.6, 2.9, -1.5);
+      const banner = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.0, 0.08), mRed);
+      banner.position.set(-2.6, 4.4, -1.5);
+      root.add(step1, step2, throne, cushion, bannerPole, banner);
+      break;
+    }
+
+    case "crown_laurel": {
+      const mGold = toonMat("#f2c846", { shininess: 85 });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.22, 10, 24), mGold);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 1.8;
+      root.add(ring);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.85, 6), mGold);
+        sp.position.set(Math.cos(a) * 1.12, 2.25, Math.sin(a) * 1.12);
+        root.add(sp);
+      }
+      break;
+    }
+
+    case "spectral_apparition": {
+      const mGhost = new THREE.MeshBasicMaterial({ color: "#8ee6ff", transparent: true, opacity: 0.72, depthWrite: false });
+      const gBody = new THREE.Group();
+      gBody.name = "spectral_body";
+      const robe = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.6, 12), mGhost);
+      robe.position.y = 1.6;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 12), mGhost);
+      head.position.y = 3.1;
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.08, 8, 22), mGhost);
+      halo.position.y = 2.6;
+      gBody.add(robe, head, halo);
+      root.add(gBody);
+      break;
+    }
+
+    case "witch_tribunal_bench": {
+      const mOak = toonMat("#4e3422", { map: planksHD() });
+      const mStone = toonMat("#7c7770", { map: stoneHD("wallHD") });
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.2, 2.0), mOak);
+      bench.position.set(0, 1.1, -0.5);
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.25, 2.3), mOak);
+      desk.position.set(0, 2.25, -0.5);
+      // Heavy pressing boulder stack beside the bench
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.7, 1.2), mStone);
+      slab.position.set(3.8, 0.35, 0.4);
+      const slab2 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 1.0), mStone);
+      slab2.position.set(3.8, 1.0, 0.4);
+      root.add(bench, desk, slab, slab2);
+      break;
+    }
+
+    case "gallows_frame": {
+      const mWood = toonMat("#463020", { map: planksHD() });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.55, 3.2), mWood);
+      base.position.y = 0.28;
+      const postL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.8, 0.32), mWood);
+      postL.position.set(-2.1, 2.6, 0);
+      const postR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.8, 0.32), mWood);
+      postR.position.set(2.1, 2.6, 0);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.34, 0.36), mWood);
+      beam.position.set(0, 5.0, 0);
+      root.add(base, postL, postR, beam);
+      break;
+    }
+
+    case "rubber_tree": {
+      const mBark = toonMat("#6b4a30");
+      const mSap = toonMat("#f0e6c8");
+      const mLeaf = toonMat("#2c6e2f");
+      const mBucket = toonMat("#7c848c");
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 5.2, 10), mBark);
+      trunk.position.y = 2.6;
+      const tap = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 6, 14, Math.PI), mSap);
+      tap.position.set(0, 1.7, 0.12);
+      tap.rotation.set(0.35, 0, 0.3);
+      const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.48, 10), mBucket);
+      bucket.position.set(0.55, 1.1, 0.32);
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(2.3, 12, 10), mLeaf);
+      crown.scale.set(1.25, 0.85, 1.15);
+      crown.position.y = 5.8;
+      root.add(trunk, tap, bucket, crown);
+      break;
+    }
+
+    case "plantation_mill": {
+      const mWall = toonMat("#e4d6b8", { map: stoneHD("wallHD") });
+      const mRoof = toonMat("#a64532");
+      const body = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.6, 4.6), mWall);
+      body.position.y = 1.8;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2.2, 4), mRoof);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 4.7;
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.5, 14), toonMat("#664128"));
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(3.7, 1.5, 0);
+      root.add(body, roof, wheel);
+      break;
+    }
+
+    case "royal_throne": {
+      const mGold = toonMat("#d8ad42", { shininess: 70 });
+      const mVelvet = toonMat("#8f1e28");
+      const dais = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.5, 3.6), toonMat("#d8d0c0"));
+      dais.position.y = 0.25;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.6, 0.4), mGold);
+      back.position.set(0, 2.3, -0.6);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 1.4), mVelvet);
+      seat.position.set(0, 1.05, 0);
+      root.add(dais, back, seat);
+      break;
+    }
+
+    case "ww2_bomber": {
+      const mAlum = toonMat("#cfd6df", { shininess: 70 });
+      const mDark = toonMat("#2c323b");
+      const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.42, 7.6, 12), mAlum);
+      fuselage.rotation.x = Math.PI / 2;
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.18, 1.45), mAlum);
+      wing.position.set(0, 0.1, 0.2);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.6, 1.2), mAlum);
+      tail.position.set(0, 0.9, -3.2);
+      const hStab = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 0.8), mAlum);
+      hStab.position.set(0, 0.2, -3.2);
+      const propG = new THREE.Group();
+      propG.name = "propeller";
+      for (const px of [-2.4, 2.4]) {
+        const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.1, 8), mDark);
+        nac.rotation.x = Math.PI / 2;
+        nac.position.set(px, 0.0, 0.8);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.06), mDark);
+        blade.position.set(px, 0.0, 1.4);
+        propG.add(nac, blade);
+      }
+      root.add(fuselage, wing, tail, hStab, propG);
+      break;
+    }
+
+    case "mushroom_cloud": {
+      const mCore = toonMat("#ff6422", { emissive: "#ff4400", emissiveIntensity: 0.75 });
+      const mSmoke = toonMat("#dfd6cc");
+      const mRing = toonMat("#f4e8d8");
+      const gCloud = new THREE.Group();
+      gCloud.name = "mushroom_cap";
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.85, 7.5, 14), mCore);
+      stem.position.y = 3.75;
+      const cap1 = new THREE.Mesh(new THREE.SphereGeometry(4.2, 16, 12), mCore);
+      cap1.scale.set(1.35, 0.65, 1.35);
+      cap1.position.y = 8.4;
+      const cap2 = new THREE.Mesh(new THREE.SphereGeometry(3.6, 14, 10), mSmoke);
+      cap2.scale.set(1.4, 0.6, 1.4);
+      cap2.position.y = 9.6;
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.45, 8, 22), mSmoke);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 5.4;
+      gCloud.add(stem, cap1, cap2, collar);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.35, 8, 28), mRing);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.45;
+      ring.name = "shockwave_ring";
+      root.add(gCloud, ring);
+      break;
+    }
+
+    case "japanese_city_block": {
+      const ruined = Boolean(spec.variant && spec.variant >= 2);
+      const mWall = toonMat(ruined ? "#453e38" : "#d9cbb2", { map: stoneHD("wallHD") });
+      const mRoof = toonMat(ruined ? "#2c2826" : "#3a4b5c");
+      const mRed = toonMat("#b8352a");
+      for (const [bx, bz, bw, bh] of [[-2.6, 0, 2.4, ruined ? 1.3 : 2.8], [0, -0.6, 2.8, ruined ? 1.5 : 3.4], [2.7, 0.2, 2.3, ruined ? 1.1 : 2.5]]) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 2.2), mWall);
+        b.position.set(bx, bh / 2, bz);
+        root.add(b);
+        if (!ruined) {
+          const rf = new THREE.Mesh(new THREE.ConeGeometry(bw * 0.85, 1.1, 4), mRoof);
+          rf.rotation.y = Math.PI / 4;
+          rf.position.set(bx, bh + 0.5, bz);
+          root.add(rf);
+        }
+      }
+      // Torii gate in foreground
+      for (const tx of [-1.2, 1.2]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.3, 8), ruined ? mWall : mRed);
+        p.position.set(tx, 1.65, 2.2);
+        root.add(p);
+      }
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.3, 0.36), ruined ? mWall : mRed);
+      lintel.position.set(0, 3.25, 2.2);
+      root.add(lintel);
+      break;
+    }
+
+    case "titanic_ship": {
+      const mHull = toonMat("#1d222b");
+      const mWhite = toonMat("#f4f2eb");
+      const mFunnel = toonMat("#d8943a");
+      const mTip = toonMat("#1a1c22");
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(18.5, 2.8, 4.4), mHull);
+      hull.position.y = 1.4;
+      const superStr = new THREE.Mesh(new THREE.BoxGeometry(13.5, 1.6, 3.4), mWhite);
+      superStr.position.set(-0.5, 3.5, 0);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(2.3, 4.8, 4), mHull);
+      bow.rotation.z = -Math.PI / 2;
+      bow.rotation.x = Math.PI / 4;
+      bow.position.set(11.4, 1.45, 0);
+      root.add(hull, superStr, bow);
+      for (let i = 0; i < 4; i++) {
+        const fx = -4.5 + i * 2.8;
+        const f = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 2.6, 12), mFunnel);
+        f.position.set(fx, 5.4, 0);
+        f.rotation.z = -0.14;
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.55, 12), mTip);
+        top.position.set(fx + 0.16, 6.65, 0);
+        top.rotation.z = -0.14;
+        root.add(f, top);
+      }
+      break;
+    }
+
+    case "iceberg": {
+      const mIce = toonMat("#d8eefc", { shininess: 65 });
+      const mDeep = toonMat("#8ac4ea", { shininess: 50 });
+      const peak1 = new THREE.Mesh(new THREE.ConeGeometry(4.4, 8.6, 6), mIce);
+      peak1.position.set(0, 3.8, 0);
+      const peak2 = new THREE.Mesh(new THREE.ConeGeometry(3.4, 6.2, 5), mDeep);
+      peak2.position.set(-2.4, 2.5, 1.1);
+      const peak3 = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.8, 5), mIce);
+      peak3.position.set(2.2, 2.0, -0.8);
+      root.add(peak1, peak2, peak3);
+      break;
+    }
+
+    case "lifeboat": {
+      const mWood = toonMat("#e8dfc8", { map: planksHD() });
+      const mTrim = toonMat("#9e4a2b");
+      const boat = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.9, 1.6), mWood);
+      boat.position.y = 0.45;
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.2, 1.75), mTrim);
+      rim.position.y = 0.9;
+      root.add(boat, rim);
+      break;
+    }
+
+    case "spanish_galleon":
+    case "warship_on_rollers": {
+      const mWood = toonMat("#6f4526", { map: planksHD() });
+      const mSail = toonMat(spec.kind === "warship_on_rollers" ? "#e8dcc4" : "#f4f1ea");
+      const mCross = toonMat("#c9342c");
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.8, 2.8), mWood);
+      hull.position.y = 1.2;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8), mWood);
+      mast.position.set(0, 4.4, 0);
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.6, 3.2), mSail);
+      sail.position.set(0.15, 4.5, 0);
+      root.add(hull, mast, sail);
+      if (spec.kind === "spanish_galleon") {
+        const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.6, 0.32), mCross);
+        c1.position.set(0.18, 4.5, 0);
+        const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 1.2), mCross);
+        c2.position.set(0.18, 4.8, 0);
+        root.add(c1, c2);
+      } else {
+        for (const lx of [-2.4, 0, 2.4]) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 3.8, 10), toonMat("#8a5e3b"));
+          log.rotation.x = Math.PI / 2;
+          log.position.set(lx, 0.32, 0);
+          root.add(log);
+        }
+      }
+      break;
+    }
+
+    case "siege_cannon": {
+      const mBronze = toonMat("#b8883c", { shininess: 75 });
+      const mWood = toonMat("#5b3a22", { map: planksHD() });
+      const carriage = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.9, 2.2), mWood);
+      carriage.position.y = 0.65;
+      const barrelG = new THREE.Group();
+      barrelG.name = "cannon_barrel";
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 4.8, 14), mBronze);
+      barrel.rotation.z = -1.42;
+      barrel.position.set(0.2, 1.55, 0);
+      barrelG.add(barrel);
+      for (const wz of [-1.2, 1.2]) {
+        for (const wx of [-1.4, 1.4]) {
+          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.25, 12), mWood);
+          w.rotation.x = Math.PI / 2;
+          w.position.set(wx, 0.55, wz);
+          root.add(w);
+        }
+      }
+      root.add(carriage, barrelG);
+      break;
+    }
+
+    case "theodosian_wall": {
+      const breached = Boolean(spec.variant && spec.variant >= 2);
+      const mWall = toonMat("#c4ae8c", { map: stoneHD("wallHD") });
+      const mBand = toonMat("#9c4d3e");
+      if (!breached) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 8.2, 3.2), mWall);
+        wall.position.y = 4.1;
+        root.add(wall);
+      } else {
+        const leftW = new THREE.Mesh(new THREE.BoxGeometry(5.8, 8.2, 3.2), mWall);
+        leftW.position.set(-5.1, 4.1, 0);
+        const rightW = new THREE.Mesh(new THREE.BoxGeometry(5.8, 8.2, 3.2), mWall);
+        rightW.position.set(5.1, 4.1, 0);
+        const rubble = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2, 0), mWall);
+        rubble.scale.set(1.6, 0.7, 1.2);
+        rubble.position.set(0, 1.0, 0.5);
+        root.add(leftW, rightW, rubble);
+      }
+      for (const tx of [-6.8, 6.8]) {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.9, 10.6, 8), mWall);
+        tower.position.set(tx, 5.3, 0.6);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(2.0, 2.2, 8), mBand);
+        cap.position.set(tx, 11.7, 0.6);
+        root.add(tower, cap);
+      }
+      break;
+    }
+
+    case "guillotine": {
+      const mWood = toonMat("#4e3322", { map: planksHD() });
+      const mSteel = toonMat("#cfd6df", { shininess: 90 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.65, 3.0), mWood);
+      base.position.y = 0.32;
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.2, 0.28), mWood);
+      pL.position.set(-0.95, 3.4, 0);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.2, 0.28), mWood);
+      pR.position.set(0.95, 3.4, 0);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.35, 0.35), mWood);
+      top.position.set(0, 6.55, 0);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 0.08), mSteel);
+      blade.position.set(0, 5.1, 0);
+      blade.rotation.z = -0.22;
+      blade.name = "guillotine_blade";
+      root.add(base, pL, pR, top, blade);
+      break;
+    }
+
+    case "bastille_fortress": {
+      const mStone = toonMat("#8f867a", { map: stoneHD("wallHD") });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(10.5, 7.2, 4.5), mStone);
+      body.position.y = 3.6;
+      root.add(body);
+      for (const tx of [-5.2, -1.7, 1.7, 5.2]) {
+        const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.5, 8.6, 10), mStone);
+        tw.position.set(tx, 4.3, 1.6);
+        root.add(tw);
+      }
+      const gate = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.6), toonMat("#3d2c20"));
+      gate.position.set(0, 1.6, 2.3);
+      root.add(gate);
+      break;
+    }
+
     default: {
       // Generic stylized timber crate / stone pedestal / barrel / pillar
       const mObj = toonMat(cMain, { map: spec.kind === "barrel" ? planksHD() : stoneHD("wallHD") });
@@ -750,10 +1122,45 @@ export function animatePropObject(obj: THREE.Object3D, spec: PropSpec, frame: nu
     else obj.rotation.z = (spec.rot?.[2] ?? 0) + val;
   }
 
-  // Animated tanker sloshing liquid
+  // Animated tanker sloshing liquid & dynamic historical prop animations
   const slosh = obj.getObjectByName("slosh_liquid");
   if (slosh) {
     slosh.rotation.z = Math.sin(tSec * 4.5) * 0.22;
     slosh.position.x = Math.sin(tSec * 4.5) * 0.18;
   }
+
+  const blade = obj.getObjectByName("guillotine_blade");
+  if (blade) {
+    const cyc = (tSec * 0.6) % 1;
+    blade.position.y = cyc < 0.72 ? 5.2 - cyc * 0.3 : 5.2 - 3.6 * Math.sin(((cyc - 0.72) / 0.28) * Math.PI);
+  }
+
+  const mCap = obj.getObjectByName("mushroom_cap");
+  const sRing = obj.getObjectByName("shockwave_ring");
+  if (mCap) {
+    const g = 0.65 + 0.55 * clamp01((tSec % 3.5) / 2.6);
+    mCap.scale.set(g, g * 1.05, g);
+  }
+  if (sRing) {
+    const u = (tSec % 3.5) / 3.5;
+    sRing.scale.setScalar(0.8 + u * 2.4);
+  }
+
+  const propSpin = obj.getObjectByName("propeller");
+  if (propSpin) propSpin.rotation.z = tSec * 24.0;
+
+  const cannonBarrel = obj.getObjectByName("cannon_barrel");
+  if (cannonBarrel) {
+    const kick = Math.max(0, Math.sin(tSec * 2.8));
+    cannonBarrel.position.x = -0.35 * Math.pow(kick, 6);
+  }
+
+  const ghost = obj.getObjectByName("spectral_body");
+  if (ghost) {
+    ghost.position.y = Math.sin(tSec * 2.6) * 0.32;
+    ghost.rotation.y = Math.sin(tSec * 1.4) * 0.28;
+  }
+
+  const beam = obj.getObjectByName("balance_beam");
+  if (beam) beam.rotation.z = Math.sin(tSec * 2.0) * 0.22;
 }

@@ -153,6 +153,101 @@ export function buildBaseEnvironment(env: EnvKind): THREE.Group {
       break;
     }
 
+    case "roman_senate": {
+      addGround("#ded5c3", stoneHD("copeHD"), 180, 0);
+      const mMarble = toonMat("#ede6d8", { map: stoneHD("copeHD") });
+      const mRed = toonMat("#9e2c2a");
+      // Semicircular tiered marble dais behind center
+      for (let tier = 0; tier < 3; tier++) {
+        const ring = new THREE.Mesh(
+          new THREE.CylinderGeometry(16 + tier * 2.8, 16 + tier * 2.8, 0.55 + tier * 0.45, 24, 1, false, Math.PI * 0.68, Math.PI * 1.64),
+          mMarble
+        );
+        ring.position.set(0, (0.55 + tier * 0.45) / 2, -6);
+        ring.receiveShadow = true;
+        g.add(ring);
+      }
+      const carpet = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.06, 18), mRed);
+      carpet.position.set(0, 0.04, 1);
+      g.add(carpet);
+      break;
+    }
+
+    case "salem_village": {
+      addGround("#5d564e", cobbleHD(), 240, 0);
+      const mEarth = toonMat("#4b453d", { map: grassHD() });
+      const patch = new THREE.Mesh(new THREE.BoxGeometry(24, 0.14, 14), mEarth);
+      patch.position.set(0, 0.07, -12);
+      g.add(patch);
+      const mWood = toonMat("#543d2c", { map: planksHD() });
+      for (const fx of [-8.5, 8.5]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.2, 16), mWood);
+        post.position.set(fx, 1.1, -6);
+        g.add(post);
+      }
+      break;
+    }
+
+    case "congo_jungle":
+    case "haiti_plantation": {
+      const col = env === "congo_jungle" ? "#2f6b32" : "#4b7f36";
+      addGround(col, grassHD(), 280, 0);
+      const mPath = toonMat("#997a52");
+      const trail = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 48), mPath);
+      trail.position.set(0, 0.04, -4);
+      trail.receiveShadow = true;
+      g.add(trail);
+      const mHill = toonMat(env === "congo_jungle" ? "#235428" : "#3a682c");
+      for (const [hx, hz, r] of [[-38, -48, 22], [42, -52, 26]]) {
+        const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), mHill);
+        hill.scale.set(1.5, 0.48, 1.0);
+        hill.position.set(hx, -2, hz);
+        g.add(hill);
+      }
+      break;
+    }
+
+    case "hiroshima_city": {
+      addGround("#70747a", cobbleHD(), 260, 0);
+      const mRoad = toonMat("#40444b");
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.1, 140), mRoad);
+      r1.position.set(0, 0.05, -10);
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(120, 0.1, 6.5), mRoad);
+      r2.position.set(0, 0.05, -8);
+      g.add(r1, r2);
+      break;
+    }
+
+    case "north_atlantic": {
+      // Deep dark ocean bed below animated ShaderMaterial water plane + optional wet timber deck
+      addGround("#182b44", stoneHD("slate"), 300, -3.5);
+      const mDeck = toonMat("#5b412c", { map: planksHD() });
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(12, 0.4, 8), mDeck);
+      pier.position.set(0, -0.45, 2);
+      g.add(pier);
+      break;
+    }
+
+    case "constantinople_walls": {
+      addGround("#b9ab90", cobbleHD(), 260, -0.1);
+      const mStone = toonMat("#8f8373", { map: stoneHD("wallHD") });
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 22), mStone);
+      ramp.position.set(0, 0.25, -4);
+      ramp.receiveShadow = true;
+      g.add(ramp);
+      break;
+    }
+
+    case "paris_revolution": {
+      addGround("#8c8378", cobbleHD(), 260, 0);
+      const mCurb = toonMat("#6d655b", { map: stoneHD("wallHD") });
+      const dais = new THREE.Mesh(new THREE.BoxGeometry(10, 0.7, 8), mCurb);
+      dais.position.set(0, 0.35, -3.5);
+      dais.receiveShadow = true;
+      g.add(dais);
+      break;
+    }
+
     default: {
       // palace_hall / laboratory
       addGround("#d8cfbe", stoneHD("copeHD"));

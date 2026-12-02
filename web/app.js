@@ -1,6 +1,8 @@
 const state = {
   activeTab: 'tab-create',
-  videos: []
+  scope: 'today',
+  videos: [],
+  todayVideos: []
 };
 
 const SAMPLES = {
@@ -124,6 +126,7 @@ document.getElementById('btnRenderShort')?.addEventListener('click', async () =>
 });
 
 window.prepareUpload = async (filename) => {
+  state.scope = 'today';
   switchTab('tab-upload');
   await loadVideos();
   const sel = document.getElementById('uploadVideoSelect');
@@ -132,33 +135,57 @@ window.prepareUpload = async (filename) => {
 };
 
 async function loadVideos() {
-  const data = await fetchJson('/api/videos');
-  state.videos = data.videos || [];
+  const [vaultData, todayData] = await Promise.all([
+    fetchJson(`/api/videos?scope=${state.scope}`),
+    fetchJson('/api/videos?scope=today')
+  ]);
+  state.videos = vaultData.videos || [];
+  state.todayVideos = todayData.videos || [];
+
+  const bToday = document.getElementById('btnScopeToday');
+  const bArch = document.getElementById('btnScopeArchive');
+  if (bToday && bArch) {
+    bToday.className = state.scope === 'today' ? 'btn-primary btn-sm' : 'btn-outline btn-sm';
+    bArch.className = state.scope === 'archive' ? 'btn-primary btn-sm' : 'btn-outline btn-sm';
+    bToday.textContent = `Today's Batch (${state.todayVideos.length})`;
+  }
+
   const grid = document.getElementById('videoGrid');
   if (grid) {
-    grid.innerHTML = state.videos.map(v => `
-      <div class="card" style="padding:14px;">
-        <video src="${v.url}" style="width:100%; border-radius:8px; margin-bottom:10px;" controls preload="metadata"></video>
-        <div style="font-weight:600; font-size:14px; margin-bottom:4px;">${v.title}</div>
-        <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
-          ${v.size_mb} MB ${v.qa_score !== null ? `· QA ${v.qa_score}/100 · ${v.lufs} LUFS` : ''}
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn-primary btn-sm" onclick="prepareUpload('${v.filename}')">Upload to YT</button>
-          <a href="${v.url}" download class="btn-outline btn-sm">Save</a>
-        </div>
-      </div>`).join('');
+    if (state.videos.length === 0) {
+      grid.innerHTML = `<div class="card" style="padding:20px; color:var(--text-muted);">No videos found in <strong>${state.scope === 'today' ? "Today's Batch" : 'Old Archive'}</strong> yet.</div>`;
+    } else {
+      grid.innerHTML = state.videos.map(v => `
+        <div class="card" style="padding:14px;">
+          <video src="${v.url}" style="width:100%; border-radius:8px; margin-bottom:10px;" controls preload="metadata"></video>
+          <div style="font-weight:600; font-size:14px; margin-bottom:4px;">${v.index ? `#${v.index} · ` : ''}${v.title}</div>
+          <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">
+            ${v.size_mb} MB ${v.qa_score !== null ? `· QA ${v.qa_score}/100 · ${v.lufs} LUFS` : ''} ${v.uploaded_video_id ? '· ✅ Uploaded' : ''}
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); margin-bottom:10px; line-height:1.35;">
+            <strong>YT Title:</strong> ${v.suggested_title || v.title}
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-primary btn-sm" onclick="prepareUpload('${v.filename}')">Upload to YT</button>
+            <a href="${v.url}" download class="btn-outline btn-sm">Save</a>
+          </div>
+        </div>`).join('');
+    }
   }
   const sel = document.getElementById('uploadVideoSelect');
   if (sel) {
-    sel.innerHTML = state.videos.map(v => `<option value="${v.filename}">${v.title} (${v.size_mb} MB)</option>`).join('');
-    syncUploadForm();
+    if (state.todayVideos.length === 0) {
+      sel.innerHTML = `<option value="">-- No videos in Today's Batch yet --</option>`;
+    } else {
+      sel.innerHTML = state.todayVideos.map(v => `<option value="${v.filename}">${v.index ? `#${v.index} ` : ''}${v.title} (${v.size_mb} MB)${v.uploaded_video_id ? ' ✅' : ''}</option>`).join('');
+      syncUploadForm();
+    }
   }
 }
 
 function syncUploadForm() {
   const fn = document.getElementById('uploadVideoSelect')?.value;
-  const v = state.videos.find(x => x.filename === fn);
+  const v = state.todayVideos.find(x => x.filename === fn) || state.videos.find(x => x.filename === fn);
   if (!v) return;
   document.getElementById('uploadTitle').value = v.suggested_title || v.title;
   document.getElementById('uploadDesc').value = v.suggested_desc || '';
@@ -166,6 +193,8 @@ function syncUploadForm() {
 }
 document.getElementById('uploadVideoSelect')?.addEventListener('change', syncUploadForm);
 document.getElementById('btnRefreshVideos')?.addEventListener('click', loadVideos);
+document.getElementById('btnScopeToday')?.addEventListener('click', () => { state.scope = 'today'; loadVideos(); });
+document.getElementById('btnScopeArchive')?.addEventListener('click', () => { state.scope = 'archive'; loadVideos(); });
 
 // YouTube OAuth & Upload
 async function checkYouTubeStatus() {
@@ -225,9 +254,45 @@ document.getElementById('btnPublishOne')?.addEventListener('click', async () => 
   });
   if (data.success) {
     fb.innerHTML = `<span style="color:var(--success)">Published! <a href="${data.video_url}" target="_blank">${data.video_url}</a></span>`;
+    loadVideos();
   } else {
     fb.innerHTML = `<span style="color:var(--danger)">Error: ${data.error}</span>`;
   }
 });
 
+document.getElementById('btnPublishAllToday')?.addEventListener('click', async () => {
+  const fb = document.getElementById('publishFeedback');
+  const pending = state.todayVideos.filter(v => !v.uploaded_video_id);
+  if (pending.length === 0) {
+    fb.innerHTML = '<span style="color:var(--success)">All today\'s videos have already been uploaded!</span>';
+    return;
+  }
+  const privacy = document.getElementById('uploadPrivacy').value;
+  let results = [];
+  for (let i = 0; i < pending.length; i++) {
+    const v = pending[i];
+    fb.innerHTML = `Uploading today's video ${i + 1}/${pending.length}: <strong>${v.title}</strong>...`;
+    const data = await fetchJson('/api/upload/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video_filename: v.filename,
+        title: v.suggested_title || v.title,
+        description: v.suggested_desc || '',
+        tags: v.tags || [],
+        privacy
+      })
+    });
+    if (data.success) {
+      results.push(`✅ #${v.index || i + 1} ${v.title}: <a href="${data.video_url}" target="_blank">${data.video_id}</a>`);
+    } else {
+      results.push(`❌ #${v.index || i + 1} ${v.title}: ${data.error}`);
+      break;
+    }
+  }
+  fb.innerHTML = results.join('<br/>');
+  loadVideos();
+});
+
 checkYouTubeStatus();
+loadVideos();

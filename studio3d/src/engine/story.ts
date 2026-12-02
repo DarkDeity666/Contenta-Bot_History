@@ -60,6 +60,8 @@ export interface ActorKeySpec {
   expr?: string;
   prop?: string | null;
   tilt?: number;
+  headTilt?: number;
+  look?: number;
   wave?: number;
 }
 
@@ -114,7 +116,15 @@ export type EnvKind =
   | "town_bridge"
   | "palace_hall"
   | "courtroom"
-  | "laboratory";
+  | "laboratory"
+  | "roman_senate"
+  | "salem_village"
+  | "congo_jungle"
+  | "haiti_plantation"
+  | "hiroshima_city"
+  | "north_atlantic"
+  | "constantinople_walls"
+  | "paris_revolution";
 
 export interface SceneSpec {
   id: string;

@@ -103,9 +103,16 @@
 
         <!-- TAB 2: VIDEO VAULT -->
         <section id="tab-videos" class="tab-pane">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <h2 style="font-size:16px;">Rendered Shorts Vault</h2>
-            <button class="btn-outline btn-sm" id="btnRefreshVideos">↻ Refresh</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+            <div>
+              <h2 style="font-size:16px; margin-bottom:2px;">Today's Rendered Videos Vault</h2>
+              <p style="font-size:12px; color:var(--text-muted);">Only today's 10 batch videos are shown by default so old videos are never accidentally uploaded.</p>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn-primary btn-sm" id="btnScopeToday">Today's Batch</button>
+              <button class="btn-outline btn-sm" id="btnScopeArchive">Old Archive</button>
+              <button class="btn-outline btn-sm" id="btnRefreshVideos">↻ Refresh</button>
+            </div>
           </div>
           <div class="video-grid" id="videoGrid"></div>
         </section>
@@ -128,17 +135,23 @@
           </div>
 
           <div class="card">
-            <h2 style="font-size:16px; margin-bottom:14px;">Publish Short to YouTube</h2>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+              <div>
+                <h2 style="font-size:16px;">Publish Today's Videos to YouTube</h2>
+                <p style="font-size:12px; color:var(--text-muted);">Strictly shows today's videos only, with script-matched Title, Description, and Tags pre-loaded.</p>
+              </div>
+              <button class="btn-outline btn-sm" id="btnPublishAllToday">🚀 Publish All Today's Videos Sequentially</button>
+            </div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
               <div>
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Select Video</label>
+                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Select Today's Video</label>
                 <select id="uploadVideoSelect" class="form-select" style="margin-bottom:12px;"></select>
 
                 <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">YouTube Title</label>
                 <input type="text" id="uploadTitle" class="form-input" style="margin-bottom:12px;" />
 
                 <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Description</label>
-                <textarea id="uploadDesc" class="form-textarea" rows="5" style="margin-bottom:12px;"></textarea>
+                <textarea id="uploadDesc" class="form-textarea" rows="6" style="margin-bottom:12px;"></textarea>
               </div>
               <div>
                 <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Tags (comma-separated)</label>
@@ -151,7 +164,7 @@
                   <option value="private">Private</option>
                 </select>
 
-                <button class="btn-primary" id="btnPublishOne" style="width:100%;">🚀 Publish Short Now</button>
+                <button class="btn-primary" id="btnPublishOne" style="width:100%;">🚀 Publish Selected Today's Video</button>
                 <div id="publishFeedback" style="margin-top:12px; font-size:13px;"></div>
               </div>
             </div>

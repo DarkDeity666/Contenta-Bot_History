@@ -204,6 +204,8 @@ export class DynamicActor {
     expr: Expr;
     prop: Prop;
     tilt: number;
+    headTilt: number;
+    look: number;
     wave?: number;
     trigBlink?: number;
   } {
@@ -214,6 +216,8 @@ export class DynamicActor {
     let expr = (this.spec.expr ?? "neutral") as Expr;
     let prop = (this.spec.prop ?? null) as Prop;
     let tilt = 0;
+    let headTilt = 0;
+    let look = 0;
     let wave: number | undefined = undefined;
     let trigBlink: number | undefined = undefined;
 
@@ -233,11 +237,15 @@ export class DynamicActor {
         const fb = b.facing ?? fa;
         facing = fa + (fb - fa) * u;
         tilt = (a.tilt ?? 0) + ((b.tilt ?? a.tilt ?? 0) - (a.tilt ?? 0)) * u;
+        headTilt = (a.headTilt ?? 0) + ((b.headTilt ?? a.headTilt ?? 0) - (a.headTilt ?? 0)) * u;
+        look = (a.look ?? 0) + ((b.look ?? a.look ?? 0) - (a.look ?? 0)) * u;
         wave = a.wave !== undefined ? a.wave + ((b.wave ?? a.wave) - a.wave) * u : b.wave;
       } else {
         pos = [...a.pos];
         facing = a.facing ?? facing;
         tilt = a.tilt ?? 0;
+        headTilt = a.headTilt ?? 0;
+        look = a.look ?? 0;
         wave = a.wave;
       }
       pose = a.pose ?? pose;
@@ -246,12 +254,32 @@ export class DynamicActor {
       if (idx > 0 && keys[idx].expr !== keys[idx - 1].expr) trigBlink = keys[idx].f / FPS;
     }
 
-    // Check active talking window for organic mouth bounce & attentive tilt
+    // Dynamic emotional mouth articulation, head nodding & eye movement across ALL emotions!
     const talking = (this.spec.talkAt ?? []).some(([s, e]) => frame >= s && frame <= e);
-    if (talking && expr === "neutral") expr = (Math.floor(frame / 5) % 2 === 0 ? "smile" : "smile_closed") as Expr;
-    if (talking) tilt += Math.sin(frame * 0.45) * 2.5;
+    if (talking) {
+      const beat = Math.floor(frame / 4) % 3;
+      if (expr === "neutral" || expr === "heroic" || expr === "smile") {
+        expr = (beat === 0 ? "smile" : beat === 1 ? "grin" : "smile_closed") as Expr;
+      } else if (expr === "stern" || expr === "angry") {
+        expr = (beat === 0 ? "angry" : beat === 1 ? "pained" : "stern") as Expr;
+      } else if (expr === "nervous" || expr === "fear" || expr === "shock") {
+        expr = (beat === 0 ? "fear" : beat === 1 ? "shock" : "nervous") as Expr;
+      } else if (expr === "sad") {
+        expr = (beat === 0 ? "sad" : beat === 1 ? "nervous" : "pained") as Expr;
+      } else if (expr === "plotting") {
+        expr = (beat === 0 ? "plotting" : "smile") as Expr;
+      } else if (expr === "grin" || expr === "laugh") {
+        expr = (beat === 0 ? "grin" : "laugh") as Expr;
+      }
+      tilt += Math.sin(frame * 0.38 + this.spec.seed) * 2.8;
+      headTilt += Math.sin(frame * 0.42 + this.spec.seed * 0.7) * 4.2;
+      look += Math.sin(frame * 0.24 + this.spec.seed) * 0.65;
+    } else {
+      headTilt += Math.sin(frame * 0.09 + this.spec.seed) * 1.6;
+      look += Math.sin(frame * 0.07 + this.spec.seed) * 0.35;
+    }
 
-    return { pos, facing, pose, expr, prop, tilt, wave, trigBlink };
+    return { pos, facing, pose, expr, prop, tilt, headTilt, look, wave, trigBlink };
   }
 
   update(frame: number, tSec: number, cam: THREE.PerspectiveCamera, sunPos: THREE.Vector3, lookMode: LookMode, pool: Pool) {
@@ -286,7 +314,9 @@ export class DynamicActor {
 
     // Render crisp character card via Pool
     const viewTag = view.side !== 0 && isMoving ? `S${view.mirror ? "L" : "R"}` : "F";
-    const key = `act_${this.spec.id}_${cw}x${ch}_${viewTag}_${effectivePose}_${st.expr}_${propKey}_${phaseBin}_${lidBin}_${Math.round(l2 / 30)}_${Math.round((st.wave ?? 0) * 4)}`;
+    const headBin = Math.round(st.headTilt / 2);
+    const lookBin = Math.round(st.look * 2);
+    const key = `act_${this.spec.id}_${cw}x${ch}_${viewTag}_${effectivePose}_${st.expr}_${propKey}_${phaseBin}_${lidBin}_${Math.round(l2 / 30)}_${Math.round((st.wave ?? 0) * 4)}_${headBin}_${lookBin}`;
 
     const tex = pool.ask(key, cw, ch, ck, (p) => {
       if (view.side !== 0 && isMoving) {
@@ -312,6 +342,8 @@ export class DynamicActor {
           blink: lidBin,
           prop: st.prop,
           tilt: st.tilt,
+          headTilt: st.headTilt,
+          look: st.look,
           wave: st.wave,
           light: l2,
           facing: view.side === 0 ? 0 : (view.side > 0 ? 1 : -1),

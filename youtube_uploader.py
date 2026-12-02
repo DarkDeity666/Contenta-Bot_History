@@ -112,8 +112,8 @@ def upload_short_to_youtube(
             return {"success": True, "video_id": sim_id, "url": f"https://youtube.com/shorts/{sim_id}"}
 
         # YouTube SEO & Hashtags for high discovery
-        if "#Shorts" not in title:
-            clean_t = title[:82].rsplit(' ', 1)[0] if len(title) > 85 else title
+        if "#shorts" not in title.lower():
+            clean_t = title[:88].rsplit(' ', 1)[0] if len(title) > 90 else title
             title = f"{clean_t} #Shorts"
             
         if tags is None:

@@ -96,6 +96,31 @@ export const characterOutfit = (role: string, v = 0): Outfit => {
       return { jacket: "#c94238", pants: "#ece1c8", boots: "#7a4f2b", hat: "aztec", belt: "#269978", sash: "#e5be53", skin: "#c98b5b" };
     case "driver":
       return { jacket: "#3b5d8c", pants: "#333947", boots: "#251c16", hat: "flatcap", skin };
+    case "caesar":
+      return { jacket: "#f7f3ea", dress: "#fcf9f2", pants: "#e6dec9", boots: "#7a4424", hat: "laurel", sash: "#a82428", hair: "#4a382c", skin: "#ecc8a6" };
+    case "senator":
+      return { jacket: "#f2ece0", dress: "#f6f2e8", pants: "#e0d8c6", boots: "#6a4228", hat: "hair", hair: v % 2 ? "#c8c5bc" : "#4b382a", sash: "#8c2c52", skin };
+    case "octavian":
+      return { jacket: "#f6f0e4", pants: "#dfd6c4", boots: "#7a4424", hat: "laurel", sash: "#c9302c", buttons: "#e5be53", skin: "#f0cbb0" };
+    case "king":
+    case "leopold":
+      return { jacket: "#202b46", pants: "#2b3040", boots: "#17171f", hat: "crown", sash: "#c93838", belt: "#e5be53", buttons: "#f0ca55", moustache: "#d8d4cc", build: "stout", skin: "#f2cfb4" };
+    case "puritan":
+      return { jacket: "#26252c", pants: "#201f24", boots: "#141318", hat: "puritan", belt: "#4a433d", buttons: "#d6d2c8", skin: "#f4d6bc" };
+    case "revolutionary":
+      return { jacket: "#27477a", pants: "#e8e2d4", boots: "#261c16", hat: v % 2 ? "phrygian" : "tricorne", sash: "#d63b38", belt: "#f2efe6", buttons: "#e5be53", skin };
+    case "toussaint":
+      return { jacket: "#1d3a6b", pants: "#ece7dc", boots: "#201712", hat: "bicorne", sash: "#d83c34", belt: "#e5be53", buttons: "#f2cb52", sword: true, skin: "#7a4a2b" };
+    case "ottoman":
+      return { jacket: "#9c262c", pants: "#e8dec8", boots: "#522f1c", hat: "turban", sash: "#e5be53", belt: "#d99e32", sword: true, moustache: "#2d1f18", skin: "#d9a476" };
+    case "conquistador":
+      return { jacket: "#7a828f", pants: "#423a34", boots: "#2d2119", hat: "morion", belt: "#5e4328", sword: true, moustache: "#38261a", skin: "#e0b088" };
+    case "general":
+      return { jacket: "#4f5e42", pants: "#404a36", boots: "#211d18", hat: "peaked", belt: "#4a3522", buttons: "#d8b44c", skin };
+    case "sailor":
+      return { jacket: "#1c273b", pants: "#1c2434", boots: "#14161e", hat: "peaked", buttons: "#e5be53", skin };
+    case "passenger":
+      return v % 2 ? { jacket: "#683c50", dress: "#8a5268", pants: "#463840", boots: "#2e2228", hat: "bonnet", skin } : { jacket: "#2d313d", pants: "#2a2d36", boots: "#181920", hat: "tophat", skin };
     case "officer":
       return OFFICER;
     case "soldier":
@@ -267,7 +292,7 @@ const DEF_LIGHT = rad(-120);
 
 // ---------------- faces ----------------
 export type Expr = "neutral" | "stern" | "grin" | "laugh" | "whistle" | "nervous" | "shock" | "relief" | "relief_open" | "dazed"
-  | "pained" | "smile" | "smile_closed" | "lick";
+  | "pained" | "smile" | "smile_closed" | "lick" | "angry" | "fear" | "sad" | "plotting" | "heroic";
 type EyeK = "dot" | "small" | "lid" | "slit" | "happy" | "dash" | "squeeze" | "shock" | "shockHalf" | "spiral";
 type MouthK = "dash" | "frown" | "smirk" | "smile" | "smileWide" | "grin" | "laugh" | "o" | "O" | "wave" | "teeth" | "lick";
 /** eyes [back, front], brows [inner, outer] offsets in u (+ = down), mouth kind */
@@ -286,6 +311,11 @@ const FACE: Record<Expr, { eye: [EyeK, EyeK]; brow: [number, number]; mouth: Mou
   smile: { eye: ["dot", "dot"], brow: [0, -1], mouth: "smirk" },
   smile_closed: { eye: ["happy", "happy"], brow: [0, -1], mouth: "smile" },
   lick: { eye: ["dot", "dot"], brow: [0, -1], mouth: "lick" },
+  angry: { eye: ["slit", "slit"], brow: [6, -5], mouth: "teeth" },
+  fear: { eye: ["shock", "shock"], brow: [-8, -2], mouth: "wave" },
+  sad: { eye: ["lid", "lid"], brow: [-4, 4], mouth: "frown" },
+  plotting: { eye: ["slit", "dot"], brow: [4, -3], mouth: "smirk" },
+  heroic: { eye: ["dot", "dot"], brow: [2, -3], mouth: "smileWide" },
 };
 const halfLid = (k: EyeK): EyeK => (k === "dot" || k === "small" ? "lid" : k === "lid" ? "slit" : k === "shock" ? "shockHalf" : k);
 const eyeKind = (k: EyeK, lid: number): EyeK =>
@@ -518,6 +548,59 @@ const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, lig
         k % 2 === 0 ? "#24a878" : "#d94538", 2 * u);
     }
     p.band(R([[cx - 44 * u, yb], [cx + 44 * u, yb]]), "#e5be53", 9 * u, 2 * u);
+  } else if (o.hat === "laurel") {
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 4; k++) {
+        const lx = cx + s * (16 + k * 9) * u, ly = crown + (0.04 + k * 0.05) * HH;
+        p.ell(lx, ly, 7.5 * u, 4 * u, "#52a848", 1.8 * u, 0, 360, s * (25 - k * 10));
+      }
+    }
+  } else if (o.hat === "crown") {
+    const yb = crown + 0.2 * HH;
+    const pts = R([[cx - 38 * u, yb], [cx - 40 * u, yb - 0.34 * HH], [cx - 18 * u, yb - 0.16 * HH], [cx, yb - 0.4 * HH], [cx + 18 * u, yb - 0.16 * HH], [cx + 40 * u, yb - 0.34 * HH], [cx + 38 * u, yb]]);
+    p.shadedFill(pts, "#f2c849", "#b58420", light, 38 * u, 0.35);
+    p.poly(pts, null, ow * 0.85);
+    p.dot(cx, yb - 0.14 * HH, 5 * u, "#d43338");
+  } else if (o.hat === "puritan") {
+    const yb = crown + 0.24 * HH;
+    const body = R([[cx - 30 * u, yb], [cx - 26 * u, crown - 0.56 * HH], [cx + 26 * u, crown - 0.56 * HH], [cx + 30 * u, yb]]);
+    p.shadedFill(body, "#25242c", "#141319", light, 30 * u, 0.4);
+    p.poly(body, null, ow * 0.85);
+    p.band(R([[cx - 56 * u, yb + 2 * u], [cx + 56 * u, yb + 2 * u]]), "#1c1b22", 7 * u, 2 * u);
+    p.poly(R([[cx - 8 * u, yb - 12 * u], [cx + 8 * u, yb - 12 * u], [cx + 8 * u, yb - 2 * u], [cx - 8 * u, yb - 2 * u]]), "#e5be53", 2 * u);
+  } else if (o.hat === "tricorne" || o.hat === "bicorne") {
+    const yb = crown + 0.25 * HH;
+    const w = o.hat === "bicorne" ? 62 : 52;
+    const body = R([[cx - w * u, yb + 4 * u], [cx - 28 * u, crown - 0.36 * HH], [cx, crown - 0.45 * HH], [cx + 28 * u, crown - 0.36 * HH], [cx + w * u, yb + 4 * u]]);
+    p.shadedFill(body, "#202534", "#12151f", light, w * u, 0.4);
+    p.poly(body, null, ow * 0.85);
+    p.dot(cx + (side ? 16 : -10) * u, yb - 16 * u, 7 * u, "#d94338");
+  } else if (o.hat === "phrygian") {
+    const yb = crown + 0.26 * HH;
+    const cap = R([[cx - 42 * u, yb], [cx - 24 * u, crown - 0.44 * HH], [cx + 28 * u, crown - 0.26 * HH], [cx + 42 * u, yb]]);
+    p.shadedFill(cap, "#cf3532", "#8a1e1c", light, 42 * u, 0.35);
+    p.poly(cap, null, ow * 0.85);
+    p.dot(cx + 14 * u, yb - 12 * u, 6.5 * u, "#f5f4f0");
+    p.dot(cx + 14 * u, yb - 12 * u, 3.5 * u, "#2955a8");
+  } else if (o.hat === "turban") {
+    const yb = crown + 0.3 * HH;
+    p.ell(cx, yb - 0.22 * HH, 50 * u, 32 * u, "#f4efe4", ow * 0.85);
+    p.ell(cx, yb - 0.26 * HH, 38 * u, 22 * u, "#ebe4d4", 2.2 * u);
+    p.dot(cx, yb - 0.32 * HH, 7.5 * u, "#d83c38");
+    p.band(R([[cx, yb - 0.34 * HH], [cx + 4 * u, yb - 0.64 * HH]]), "#f2d672", 4.5 * u, 1.5 * u, "round");
+  } else if (o.hat === "morion") {
+    const yb = crown + 0.28 * HH;
+    const dome = R([[cx - 46 * u, yb], [cx - 32 * u, crown - 0.14 * HH], [cx, crown - 0.42 * HH], [cx + 32 * u, crown - 0.14 * HH], [cx + 46 * u, yb]]);
+    p.shadedFill(dome, "#a7b0bd", "#5c6470", light, 45 * u, 0.45);
+    p.poly(dome, null, ow * 0.85);
+    p.band(R([[cx - 56 * u, yb + 4 * u], [cx + 56 * u, yb + 4 * u]]), "#8a929e", 7 * u, 2 * u);
+  } else if (o.hat === "peaked") {
+    const yb = crown + 0.25 * HH;
+    const top = R([[cx - 44 * u, yb - 4 * u], [cx - 48 * u, crown - 0.16 * HH], [cx + 48 * u, crown - 0.16 * HH], [cx + 44 * u, yb - 4 * u]]);
+    p.shadedFill(top, o.jacket, mul(o.jacket, SH_FELT), light, 46 * u, 0.35);
+    p.poly(top, null, ow * 0.85);
+    p.band(R([[cx - 46 * u, yb], [cx + 56 * u, yb + 4 * u]]), "#1c1c24", 7 * u, 1.8 * u);
+    p.dot(cx, yb - 12 * u, 5 * u, "#e5be53");
   }
 };
 
@@ -538,6 +621,13 @@ export type Prop =
   | "wrench"
   | "flag"
   | "book"
+  | "dagger"
+  | "scepter"
+  | "lantern"
+  | "musket"
+  | "chains"
+  | "tricolor_flag"
+  | "gavel"
   | ["hammer", number];
 
 const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number }> = {
@@ -631,12 +721,14 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     if (rifle) {
       const G = lerp2(R0, R1, 0.1);
       arms.push({ pts: [sh(1), [tcx + 1.12 * T.a + 5 * u, sh(1)[1] + 0.45 * HH], G], front: false });
+    } else if (prop && !Array.isArray(prop) && prop !== "shako") {
+      const S = sh(1);
+      const liftY = wave !== undefined ? -0.35 * HH - 0.25 * HH * Math.abs(wave) : 0.36 * HH;
+      const reachX = wave !== undefined ? 1.15 * T.a + 14 * u * wave : 0.55 * T.a;
+      arms.push({ pts: [S, [tcx + 1.08 * T.a + 6 * u, S[1] + (wave !== undefined ? -0.05 : 0.45) * HH], [tcx + reachX, S[1] + liftY]], front: true });
     } else if (wave !== undefined) {
       const S = sh(1);
       arms.push({ pts: [S, [tcx + 1.1 * T.a + 10 * u + 3 * u * wave, S[1] - 0.22 * HH], [tcx + 1.18 * T.a + 16 * u + 12 * u * wave, S[1] - 0.6 * HH]], front: false });
-    } else if (prop === "icecream" || (prop && !Array.isArray(prop) && prop !== "shako")) {
-      const S = sh(1);
-      arms.push({ pts: [S, [tcx + 1.05 * T.a + 4 * u, S[1] + 0.45 * HH], [tcx + 0.55 * T.a, S[1] + 0.36 * HH]], front: true });
     } else if (Array.isArray(prop)) {
       const S = sh(1), k = clamp(prop[1], 0, 1);
       const E = lerp2([tcx + 1.1 * T.a + 10 * u, S[1] - 0.15 * HH], [tcx + 1.2 * T.a + 10 * u, S[1] + 0.3 * HH], k);
@@ -715,16 +807,42 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
       p.ell(hx + 8 * u, hy - 38 * u, 9 * u, 14 * u, "#ff8b28", 2 * u);
       p.ell(hx + 8 * u, hy - 36 * u, 4.5 * u, 7 * u, "#ffe575", 0);
       p.dot(hx, hy, 5.5 * u);
-    } else if (prop === "compass" || prop === "wrench" || prop === "book" || prop === "flag") {
+    } else if (prop === "compass" || prop === "wrench" || prop === "book" || prop === "flag" || prop === "tricolor_flag") {
       if (prop === "book") {
         p.poly([[hx - 16 * u, hy - 14 * u], [hx + 14 * u, hy - 18 * u], [hx + 16 * u, hy + 12 * u], [hx - 14 * u, hy + 16 * u]], "#7c3232", 2.2 * u);
-      } else if (prop === "flag") {
+      } else if (prop === "flag" || prop === "tricolor_flag") {
         p.band([[hx - 2 * u, hy + 20 * u], [hx + 6 * u, hy - 58 * u]], "#8a5a34", 4 * u, 1.4 * u, "round");
-        p.poly([[hx + 6 * u, hy - 58 * u], [hx + 44 * u, hy - 50 * u], [hx + 42 * u, hy - 30 * u], [hx + 5 * u, hy - 36 * u]], "#d94338", 2 * u);
+        if (prop === "tricolor_flag") {
+          p.poly([[hx + 6 * u, hy - 58 * u], [hx + 18 * u, hy - 56 * u], [hx + 17 * u, hy - 34 * u], [hx + 5 * u, hy - 36 * u]], "#2454a8", 1.8 * u);
+          p.poly([[hx + 18 * u, hy - 56 * u], [hx + 31 * u, hy - 53 * u], [hx + 30 * u, hy - 32 * u], [hx + 17 * u, hy - 34 * u]], "#f5f4f0", 1.8 * u);
+          p.poly([[hx + 31 * u, hy - 53 * u], [hx + 44 * u, hy - 50 * u], [hx + 42 * u, hy - 30 * u], [hx + 30 * u, hy - 32 * u]], "#d94338", 1.8 * u);
+        } else {
+          p.poly([[hx + 6 * u, hy - 58 * u], [hx + 44 * u, hy - 50 * u], [hx + 42 * u, hy - 30 * u], [hx + 5 * u, hy - 36 * u]], "#d94338", 2 * u);
+        }
       } else {
         p.band([[hx - 6 * u, hy + 10 * u], [hx + 12 * u, hy - 26 * u]], "#9da5b0", 5 * u, 1.4 * u, "round");
         p.ell(hx + 14 * u, hy - 28 * u, 8 * u, 8 * u, "#9da5b0", 2 * u);
       }
+      p.dot(hx, hy, 5.5 * u);
+    } else if (prop === "dagger") {
+      p.band([[hx - 4 * u, hy + 8 * u], [hx + 4 * u, hy - 6 * u]], "#6b4228", 4.5 * u, 1.4 * u, "round");
+      p.poly([[hx + 1 * u, hy - 6 * u], [hx + 18 * u, hy - 32 * u], [hx + 9 * u, hy - 4 * u]], "#d6dde6", 2 * u);
+      p.dot(hx, hy, 5.5 * u);
+    } else if (prop === "scepter" || prop === "gavel") {
+      p.band([[hx - 2 * u, hy + 18 * u], [hx + 6 * u, hy - 46 * u]], "#a8742a", 4.5 * u, 1.4 * u, "round");
+      if (prop === "scepter") p.ell(hx + 7 * u, hy - 52 * u, 10 * u, 10 * u, "#f5cc4c", 2.2 * u);
+      else p.poly([[hx - 8 * u, hy - 52 * u], [hx + 20 * u, hy - 52 * u], [hx + 20 * u, hy - 38 * u], [hx - 8 * u, hy - 38 * u]], "#6e4628", 2.2 * u);
+      p.dot(hx, hy, 5.5 * u);
+    } else if (prop === "lantern") {
+      p.band([[hx, hy + 12 * u], [hx + 14 * u, hy - 20 * u]], "#403c48", 4 * u, 1.2 * u, "round");
+      p.poly([[hx + 6 * u, hy - 20 * u], [hx + 22 * u, hy - 20 * u], [hx + 20 * u, hy + 2 * u], [hx + 8 * u, hy + 2 * u]], "#ffe272", 2.2 * u);
+      p.dot(hx, hy, 5.5 * u);
+    } else if (prop === "musket") {
+      p.band([[hx - 8 * u, hy + 14 * u], [hx + 14 * u, hy - 54 * u]], "#784b2a", 5 * u, 1.4 * u, "round");
+      p.band([[hx + 5 * u, hy - 24 * u], [hx + 15 * u, hy - 58 * u]], "#9ba2ab", 2.6 * u, 1.2 * u, "round");
+      p.dot(hx, hy, 5.5 * u);
+    } else if (prop === "chains") {
+      for (let k = 0; k < 3; k++) p.ell(hx + k * 9 * u, hy + (k % 2 ? 4 : -4) * u, 7 * u, 5 * u, "#78808a", 2.2 * u);
       p.dot(hx, hy, 5.5 * u);
     } else if (Array.isArray(prop)) {
       const ang = rad(-70 + 105 * clamp(prop[1], 0, 1));
