@@ -3,188 +3,204 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Time Riddles | 3D Animated Shorts Studio</title>
+  <title>Time Riddles | 3D Retro History Shorts Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-container">
-    <aside class="sidebar">
-      <div class="logo-box">
-        <div class="logo-icon">⏳</div>
-        <div class="logo-text">
-          <h2>Time Riddles</h2>
-          <span>3D Animated Studio</span>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">👾</div>
+      <div>
+        <h1>Time Riddles Studio</h1>
+        <span>3D Retro Flow Automation</span>
+      </div>
+    </div>
+
+    <div class="nav-pills">
+      <button class="nav-pill active" data-tab="tab-create">Create Video</button>
+      <button class="nav-pill" data-tab="tab-videos">Today's Shorts</button>
+      <button class="nav-pill" data-tab="tab-upload">YouTube Setup</button>
+    </div>
+
+    <div class="header-status">
+      <span class="pill" id="quotaBadge">Today: 0 / 5 Shorts</span>
+      <span class="pill">
+        <span class="dot" id="ytStatusDot"></span>
+        <span id="ytStatusLabel">YouTube Disconnected</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: SIMPLE GUIDED STUDIO -->
+    <section id="tab-create" class="tab-pane active">
+      <!-- ACCOUNTS BAR -->
+      <div class="card connect-strip">
+        <div class="connect-group">
+          <strong style="font-size:13px;">Flow Account:</strong>
+          <select id="selectFlowAccount" class="form-select" style="padding:6px 10px; font-size:12.5px;"></select>
+          <input type="text" id="newFlowAccount" class="form-input" placeholder="New profile" style="width:120px; padding:6px 10px; font-size:12.5px;" />
+          <button class="btn-outline btn-sm" id="btnFlowLogin">🔐 Login Flow</button>
+          <button class="btn-outline btn-sm" id="btnFlowCheck">↻ Check</button>
+          <span class="badge" id="flowChip">Not Checked</span>
+        </div>
+
+        <div class="connect-group">
+          <button class="btn-outline btn-sm" id="btnQuickYtAuth">📺 Connect / Switch YT Gmail</button>
         </div>
       </div>
 
-      <nav class="nav-menu">
-        <button class="nav-item active" data-tab="tab-create">
-          <span class="nav-icon">🎬</span>
-          <span class="nav-label">1. Script to 3D Video</span>
-        </button>
-        <button class="nav-item" data-tab="tab-videos">
-          <span class="nav-icon">🎞️</span>
-          <span class="nav-label">2. Video Vault & QA</span>
-        </button>
-        <button class="nav-item" data-tab="tab-upload">
-          <span class="nav-icon">🚀</span>
-          <span class="nav-label">3. Publish to YouTube</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div class="yt-status-pill" id="ytStatusPill">
-          <span class="status-dot offline" id="ytStatusDot"></span>
-          <span class="status-text" id="ytStatusLabel">YouTube Disconnected</span>
-        </div>
-        <button class="btn-outline btn-sm" id="btnConnectYt">Connect Channel</button>
-      </div>
-    </aside>
-
-    <main class="main-content">
-      <header class="topbar">
-        <div class="topbar-title">
-          <h1 id="tabTitle">Script to 3D Animated Short</h1>
-          <p id="tabSubtitle">Paste any voiceover script to generate a scene-by-scene 3D WebGL world, word-synced SFX, captions, QA score, and YouTube SEO package.</p>
-        </div>
-      </header>
-
-      <div class="content-viewport">
-        <!-- TAB 1: SCRIPT TO 3D SHORT -->
-        <section id="tab-create" class="tab-pane active">
-          <div class="card">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
-              <div>
-                <h2 style="font-size:18px; margin-bottom:4px;">Direct & Render Animated 3D Short</h2>
-                <p style="font-size:13px; color:var(--text-muted);">Every spoken clause builds literal 3D scenes, characters, camera moves, foley SFX, and -15 LUFS mastering.</p>
-              </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button class="btn-outline btn-sm" id="btnSampleCleo">Cleopatra &amp; Pyramid</button>
-                <button class="btn-outline btn-sm" id="btnSampleMolasses">Boston Molasses Flood</button>
-                <button class="btn-outline btn-sm" id="btnSampleTunguska">Siberia Asteroid</button>
-              </div>
-            </div>
-
-            <div style="display:grid; grid-template-columns: 1fr 240px; gap:12px; margin-bottom:12px;">
-              <div>
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Short Title (auto-tuned for YouTube CTR)</label>
-                <input type="text" id="inputTitle" class="form-input" placeholder="e.g. Cleopatra Lived Closer to the Moon Landing Than the Great Pyramid" />
-              </div>
-              <div>
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Narrator Voice</label>
-                <select id="selectVoice" class="form-select">
-                  <option value="kokoro_studio" selected>Kokoro Studio Narrator</option>
-                  <option value="kokoro_fenrir">Kokoro Deep (Fenrir)</option>
-                  <option value="kokoro_fable">Kokoro British (Fable)</option>
-                  <option value="kokoro_george">Kokoro Documentary (George)</option>
-                  <option value="edge_brian">Edge Brian Neural</option>
-                </select>
-              </div>
-            </div>
-
-            <div style="margin-bottom:14px;">
-              <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Complete Voiceover Narration Script</label>
-              <textarea id="inputScript" class="form-textarea" rows="7" placeholder="Paste the full spoken voiceover script here (without [Visuals] cues)..."></textarea>
-            </div>
-
-            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-              <button class="btn-outline" id="btnPreviewPlan">🔍 Preview 3D Shot Plan</button>
-              <button class="btn-primary" id="btnRenderShort">🎬 Generate 3D Short + SFX + QA</button>
-              <span id="renderStatusMsg" style="font-size:13px; color:var(--text-muted);"></span>
-            </div>
-
-            <div id="shotPlanBox" class="hidden" style="margin-top:18px; border-top:1px solid var(--border-color); padding-top:14px;"></div>
-            <div id="renderResultBox" class="hidden" style="margin-top:18px; border-top:1px solid var(--border-color); padding-top:16px;"></div>
+      <!-- STEP 1: PASTE SCRIPT ONLY -->
+      <div class="card">
+        <div class="step-head">
+          <div class="step-badge">
+            <span class="step-num">1</span>
+            <span>Paste Your History Script</span>
           </div>
-        </section>
+          <span class="meta-mono" id="scriptStats">0 words · ~0s (1–2 min ready)</span>
+        </div>
 
-        <!-- TAB 2: VIDEO VAULT -->
-        <section id="tab-videos" class="tab-pane">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+        <div id="detectedTitleBar" style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
+          Title &amp; voiceover narration are extracted automatically from your pasted script. Single natural human-paused voice is pre-configured.
+        </div>
+
+        <textarea id="inputScript" class="form-textarea" rows="8" placeholder="Paste your complete history script here (e.g. # Title + VOICEOVER SCRIPT...). The studio researches the historical era online, generates your PS1/Counter-Strike style retro 3D character via Flow Nano Banana (0 credits), animates full scenes in Flow, adds human narration & syncs transitions."></textarea>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px;">
+          <span style="font-size:12px; color:var(--muted);" id="step1Hint">Step 1 uses Flow Nano Banana 2.1 (0 credits) to design ONLY your retro 3D character first.</span>
+          <button class="btn-primary" id="btnPrepareSheet">✨ Generate Retro 3D Character (Flow Nano Banana · 0 cr)</button>
+        </div>
+
+        <div class="progress-banner hidden" id="loadingBanner">
+          <div class="spinner"></div>
+          <span id="loadingText">Researching historical era online and crafting your 3D retro character &amp; environment sheet...</span>
+        </div>
+      </div>
+
+      <!-- STEP 2: LIKE / DISLIKE SHEET REVIEW -->
+      <div class="card hidden" id="stepSheetCard">
+        <div class="step-head">
+          <div class="step-badge">
+            <span class="step-num">2</span>
+            <span>Review 3D Retro Sheet</span>
+          </div>
+          <span class="badge" id="sheetAttemptBadge">Sheet v1</span>
+        </div>
+
+        <div class="sheet-stage">
+          <div class="sheet-frame">
+            <img id="sheetImg" src="" alt="3D Retro Character & Environment Sheet" />
+          </div>
+          <div>
+            <h3 id="sheetTitlePreview" style="font-size:17px; margin-bottom:4px;"></h3>
+            <p id="sheetEraPreview" style="font-size:12.5px; color:var(--muted); margin-bottom:8px;"></p>
+            <div id="sheetResearchBox" class="hidden" style="font-size:12px; color:#c4b5fd; background:rgba(124,58,237,0.1); border-radius:8px; padding:8px 10px; margin-bottom:10px;"></div>
+
+            <div class="scene-pills" id="sheetBeatsList"></div>
+
+            <div style="margin-bottom:12px;">
+              <input type="text" id="sheetImproveNote" class="form-input" placeholder="Optional feedback if disliking (e.g. make Caesar's armor darker, add temple columns)..." style="font-size:12.5px;" />
+            </div>
+
+            <div class="feedback-row">
+              <button class="btn-like" id="btnLikeSheet">👍 Like Character — Create Retro 3D Video on Flow</button>
+              <button class="btn-dislike" id="btnDislikeSheet">👎 Dislike — Regenerate Better Character (0 cr)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: VIDEO PREVIEW + LIKE/DISLIKE + DESCRIPTION + PUBLISH -->
+      <div class="card hidden" id="stepPreviewCard">
+        <div class="step-head">
+          <div class="step-badge">
+            <span class="step-num">3</span>
+            <span>Preview Edited Video &amp; Publish</span>
+          </div>
+          <span class="badge ready" id="videoMetaBadge">Ready</span>
+        </div>
+
+        <div class="preview-stage">
+          <video id="previewVideoPlayer" controls></video>
+
+          <div style="display:flex; flex-direction:column; gap:12px;">
             <div>
-              <h2 style="font-size:16px; margin-bottom:2px;">Today's Rendered Videos Vault</h2>
-              <p style="font-size:12px; color:var(--text-muted);">Only today's 10 batch videos are shown by default so old videos are never accidentally uploaded.</p>
+              <label class="field-lbl" for="previewTitle">YouTube Title (Extracted from Script)</label>
+              <input type="text" id="previewTitle" class="form-input" />
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <button class="btn-primary btn-sm" id="btnScopeToday">Today's Batch</button>
-              <button class="btn-outline btn-sm" id="btnScopeArchive">Old Archive</button>
-              <button class="btn-outline btn-sm" id="btnRefreshVideos">↻ Refresh</button>
+
+            <div>
+              <label class="field-lbl" for="previewDesc">YouTube Description (Editable)</label>
+              <textarea id="previewDesc" class="form-textarea" rows="5"></textarea>
             </div>
-          </div>
-          <div class="video-grid" id="videoGrid"></div>
-        </section>
 
-        <!-- TAB 3: YOUTUBE PUBLISH -->
-        <section id="tab-upload" class="tab-pane">
-          <div class="auth-banner card" id="ytAuthBanner" style="margin-bottom:20px;">
-            <div class="auth-banner-info">
-              <div class="status-dot offline" id="ytBannerDot"></div>
-              <div>
-                <h3 id="ytBannerTitle">YouTube Channel Not Connected</h3>
-                <p id="ytBannerDesc">Connect your Google account via OAuth2 to publish directly to Time Riddles.</p>
-              </div>
+            <div>
+              <input type="text" id="videoImproveNote" class="form-input" placeholder="Optional note if disliking (e.g. faster pacing, brighter torchlight)..." style="font-size:12.5px;" />
             </div>
-            <div style="display:flex; gap:8px;">
-              <button class="btn-primary" id="btnAuthYtAction">Connect YouTube Channel</button>
-              <input type="file" id="clientSecretFileInput" accept=".json" hidden />
-              <button class="btn-outline" id="btnUploadSecretFile">Upload client_secret.json</button>
+
+            <div class="feedback-row" id="videoFeedbackRow">
+              <button class="btn-like" id="btnLikeVideo">👍 Like Video — Ready to Publish</button>
+              <button class="btn-dislike" id="btnDislikeVideo">👎 Dislike — Enhance Video on Flow</button>
+              <a id="btnDownloadVideo" href="#" download class="btn-outline btn-sm">⬇ Save MP4</a>
             </div>
-          </div>
 
-          <div class="card">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-              <div>
-                <h2 style="font-size:16px;">Publish Today's Videos to YouTube</h2>
-                <p style="font-size:12px; color:var(--text-muted);">Strictly shows today's videos only, with script-matched Title, Description, and Tags pre-loaded.</p>
-              </div>
-              <button class="btn-outline btn-sm" id="btnPublishAllToday">🚀 Publish All Today's Videos Sequentially</button>
-            </div>
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
-              <div>
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Select Today's Video</label>
-                <select id="uploadVideoSelect" class="form-select" style="margin-bottom:12px;"></select>
-
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">YouTube Title</label>
-                <input type="text" id="uploadTitle" class="form-input" style="margin-bottom:12px;" />
-
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Description</label>
-                <textarea id="uploadDesc" class="form-textarea" rows="6" style="margin-bottom:12px;"></textarea>
-              </div>
-              <div>
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Tags (comma-separated)</label>
-                <input type="text" id="uploadTags" class="form-input" style="margin-bottom:12px;" />
-
-                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">Visibility</label>
-                <select id="uploadPrivacy" class="form-select" style="margin-bottom:16px;">
+            <!-- UNLOCKED AFTER CLICKING LIKE VIDEO -->
+            <div class="hidden" id="publishUnlockBox" style="background:var(--green-bg); border:1px solid rgba(16,185,129,0.35); border-radius:12px; padding:14px;">
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <select id="previewPrivacy" class="form-select" style="width:140px;">
                   <option value="public">Public</option>
                   <option value="unlisted">Unlisted</option>
                   <option value="private">Private</option>
                 </select>
-
-                <button class="btn-primary" id="btnPublishOne" style="width:100%;">🚀 Publish Selected Today's Video</button>
-                <div id="publishFeedback" style="margin-top:12px; font-size:13px;"></div>
+                <button class="btn-primary" id="btnPublishNow" style="flex:1;">🚀 Publish to YouTube Now</button>
               </div>
+              <div id="previewPublishStatus" style="margin-top:8px; font-size:12.5px;"></div>
             </div>
           </div>
-        </section>
+        </div>
       </div>
-    </main>
-  </div>
+    </section>
 
-  <div class="modal-overlay hidden" id="videoModal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 id="modalVideoTitle">Short Preview</h3>
-        <button class="modal-close" id="modalVideoClose">&times;</button>
+    <!-- TAB 2: TODAY'S 5 SHORTS -->
+    <section id="tab-videos" class="tab-pane">
+      <div class="step-head">
+        <div>
+          <h2 style="font-size:18px;">Today's 5 Shorts</h2>
+          <p style="font-size:12.5px; color:var(--muted);">Only today's videos show in Today's Batch.</p>
+        </div>
+        <div class="connect-group">
+          <button class="btn-primary btn-sm" id="btnScopeToday">Today's Batch</button>
+          <button class="btn-outline btn-sm" id="btnScopeArchive">Archive</button>
+          <button class="btn-outline btn-sm" id="btnRefreshVideos">↻ Refresh</button>
+        </div>
       </div>
-      <div class="modal-body-phone">
-        <video id="modalVideoPlayer" controls autoplay loop playsinline></video>
+      <div class="video-grid" id="videoGrid"></div>
+    </section>
+
+    <!-- TAB 3: YOUTUBE SETUP -->
+    <section id="tab-upload" class="tab-pane">
+      <div class="card">
+        <div class="step-head">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="dot" id="ytBannerDot"></span>
+            <div>
+              <h3 id="ytBannerTitle">YouTube Channel Not Connected</h3>
+              <p id="ytBannerDesc" style="font-size:12.5px; color:var(--muted); margin-top:2px;">Connect your separate YouTube Gmail via OAuth2. If your Google Cloud app is in Testing mode, add that YouTube Gmail under OAuth consent screen → Test users.</p>
+            </div>
+          </div>
+          <div class="connect-group">
+            <button class="btn-primary btn-sm" id="btnAuthYtAction">Connect / Switch YT Gmail</button>
+            <button class="btn-outline btn-sm" id="btnLogoutYt">Disconnect</button>
+            <input type="file" id="clientSecretFileInput" accept=".json" hidden />
+            <button class="btn-outline btn-sm" id="btnUploadSecretFile">Upload client_secret.json</button>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <script src="app.js"></script>
 </body>

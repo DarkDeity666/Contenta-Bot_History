@@ -107,21 +107,20 @@ def upload_short_to_youtube(
 
         youtube = get_authenticated_service(interactive=False)
         if not youtube:
-            print("[*] SIMULATION MODE: Video ready for upload.")
-            sim_id = f"SIMULATED_ID_{datetime.now().strftime('%Y%m%d%H%M%S')}"
-            return {"success": True, "video_id": sim_id, "url": f"https://youtube.com/shorts/{sim_id}"}
+            return {"success": False, "error": "YouTube channel not connected or token expired. Click 'Connect YouTube Channel' first."}
 
         # YouTube SEO & Hashtags for high discovery
         if "#shorts" not in title.lower():
             clean_t = title[:88].rsplit(' ', 1)[0] if len(title) > 90 else title
             title = f"{clean_t} #Shorts"
-            
-        if tags is None:
-            tags = ["History", "Shorts", "HistoricalFacts", "BizarreHistory", "UntoldHistory", "Documentary"]
 
-        full_description = f"{description}\n\n" \
-                           "🔔 Subscribe for daily obscure history facts!\n\n" \
-                           "#History #Shorts #HistoricalFacts #DidYouKnow #AncientHistory #UntoldStories"
+        if tags is None:
+            tags = ["History", "PixelArt", "Shorts", "HistoricalFacts", "AnimatedHistory"]
+
+        if "#shorts" in (description or "").lower():
+            full_description = description.strip()
+        else:
+            full_description = f"{description}\n\n#History #PixelArt #AnimatedHistory #Shorts"
 
         valid_privacy = privacy_status.lower() if privacy_status.lower() in ["public", "private", "unlisted"] else "public"
 
