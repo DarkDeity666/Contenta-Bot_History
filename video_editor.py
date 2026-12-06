@@ -45,18 +45,17 @@ def prepare_opaque_logo_badge(
     logo_path: str,
     out_png: str,
     size: int = 210,
-    shape: str = "circle",
+    shape: str = "clean",
 ) -> str:
     """
-    Renders an opaque circular or rounded badge containing the user's channel logo.
+    Renders an opaque rounded-corner dark tile containing the ring-free channel logo.
     Opaque backing guarantees any underlying corner watermark (e.g. Gemini sparkle) is 100% hidden.
     """
     sz = max(72, min(420, int(size or 210)))
-    # Render mask at 4x resolution for buttery smooth anti-aliased edges
     ss = sz * 4
     mask_hi = Image.new("L", (ss, ss), 0)
     md = ImageDraw.Draw(mask_hi)
-    radius_hi = ss // 2 if shape == "circle" else max(64, ss // 5)
+    radius_hi = ss // 2 if shape == "circle" else max(48, ss // 6)
     if shape == "circle":
         md.ellipse([0, 0, ss - 1, ss - 1], fill=255)
     else:
@@ -64,8 +63,8 @@ def prepare_opaque_logo_badge(
     mask = mask_hi.resize((sz, sz), Image.Resampling.LANCZOS)
 
     canvas = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-    # Solid opaque navy backing so corner sparkles cannot bleed through
-    card = Image.new("RGBA", (sz, sz), (17, 21, 32, 255))
+    # Opaque deep obsidian card matching Lantern logo background so Gemini sparkle cannot show through
+    card = Image.new("RGBA", (sz, sz), (12, 10, 8, 255))
     canvas.paste(card, (0, 0), mask)
 
     with Image.open(logo_path) as src:
@@ -74,24 +73,8 @@ def prepare_opaque_logo_badge(
         left = (logo.width - side) // 2
         top = (logo.height - side) // 2
         logo_sq = logo.crop((left, top, left + side, top + side))
-
-        pad = 0 if shape == "circle" else max(6, sz // 14)
-        inner_sz = max(16, sz - pad * 2)
-        logo_resized = logo_sq.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
-
-        if pad == 0:
-            canvas.paste(logo_resized, (0, 0), mask)
-        else:
-            inner_hi = Image.new("L", (inner_sz * 4, inner_sz * 4), 0)
-            imd = ImageDraw.Draw(inner_hi)
-            inner_rad = max(40, (radius_hi - pad * 2))
-            imd.rounded_rectangle([0, 0, inner_sz * 4 - 1, inner_sz * 4 - 1], radius=inner_rad, fill=255)
-            inner_mask = inner_hi.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
-            canvas.paste(logo_resized, (pad, pad), inner_mask)
-
-            rim = ImageDraw.Draw(canvas)
-            border_w = max(2, sz // 48)
-            rim.rounded_rectangle([1, 1, sz - 2, sz - 2], radius=sz // 5, outline=(234, 179, 8, 240), width=border_w)
+        logo_resized = logo_sq.resize((sz, sz), Image.Resampling.LANCZOS)
+        canvas.paste(logo_resized, (0, 0), mask)
 
     os.makedirs(os.path.dirname(os.path.abspath(out_png)), exist_ok=True)
     canvas.save(out_png, "PNG")
@@ -355,6 +338,21 @@ def assemble_final_short(
     }
 
 
+def _probe_video_duration(ffmpeg_exe: str, path: str) -> float:
+    """Probes exact video stream duration via PyAV (fallback to FFmpeg stderr duration)."""
+    try:
+        import av
+        with av.open(path) as c:
+            vs = c.streams.video[0]
+            if vs.duration and vs.time_base:
+                return float(vs.duration * vs.time_base)
+            if c.duration and c.duration > 0:
+                return float(c.duration) / 1_000_000.0
+    except Exception:
+        pass
+    return _probe_duration(ffmpeg_exe, path)
+
+
 def assemble_flow_clips_with_native_audio(
     clips_dir: str,
     spoken_script: str,
@@ -365,12 +363,15 @@ def assemble_flow_clips_with_native_audio(
     logo_size: int = 210,
     logo_margin_x: int = 67,
     logo_margin_y: int = 86,
-    logo_shape: str = "circle",
+    logo_shape: str = "clean",
 ) -> Dict[str, Any]:
     """
-    Merges all Flow-generated 10s MP4 scenes directly while keeping Flow's built-in voiceover & SFX audio!
-    Sorts parts numerically (Part 1, Part 2, ...), optionally overlays an opaque Channel Logo badge over
-    the corner Gemini watermark, burns Whisper-synced kinetic captions, normalizes to -14.5 LUFS, and exports 1080x1920 MP4.
+    Merges all Flow-generated 10s MP4 scenes seamlessly preserving 100% of spoken audio:
+    - Zero head-trimming (preserves 0.000s start of every part)
+    - Adds a subtle 0.14s freeze+silence bridge at joins so 0.28s visual dissolve crossfades cleanly
+      without cutting or overlapping any spoken words
+    - Extracts clean un-captioned keyframes for thumbnail generation
+    - Overlays opaque Channel Logo badge over Gemini corner, burns Whisper captions, normalizes to -14.5 LUFS.
     """
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     norm_dir = os.path.join(clips_dir, "_edited_flow")
@@ -391,31 +392,83 @@ def assemble_flow_clips_with_native_audio(
     if not raw_clips:
         raise FileNotFoundError(f"No valid MP4/video clips found in {clips_dir}")
 
+    n_clips = len(raw_clips)
+    # Use matched head+tail pad equal to fade duration so Part N finishes 100% of its speech & motion
+    # BEFORE the 0.26s dissolve begins, and Part N+1 starts 100% cleanly right after the dissolve!
+    fade = 0.26 if n_clips > 1 else 0.0
+    pad_each = fade
+
     norm_clips: List[str] = []
     durs: List[float] = []
-    for idx, rc in enumerate(raw_clips, start=1):
-        seg = os.path.join(norm_dir, f"norm_{idx:02d}.mp4")
-        # Probe whether clip has an audio stream
+    for idx, rc in enumerate(raw_clips):
+        seg = os.path.join(norm_dir, f"norm_{idx + 1:02d}.mp4")
         pr = subprocess.run([ffmpeg_exe, "-i", rc], capture_output=True, text=True)
         has_audio = "Audio:" in (pr.stderr or "")
-        src_dur = max(1.0, _probe_duration(ffmpeg_exe, rc))
-        trim_s = 0.08 if src_dur > 2.0 else 0.0
-        vf = (
-            f"scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={VIDEO_WIDTH}:{VIDEO_HEIGHT},unsharp=5:5:0.8:5:5:0.0,fps={VIDEO_FPS},settb=AVTB"
-        )
+        src_v_dur = max(0.8, _probe_video_duration(ffmpeg_exe, rc))
+        src_a_dur = src_v_dur
+        try:
+            import av
+            with av.open(rc) as c_av:
+                if c_av.streams.audio:
+                    ast = c_av.streams.audio[0]
+                    if ast.duration and ast.time_base:
+                        src_a_dur = max(0.5, float(ast.duration * ast.time_base))
+        except Exception:
+            pass
+
+        src_dur = max(src_v_dur, src_a_dur)
+        has_prev = idx > 0 and n_clips > 1
+        has_next = idx < n_clips - 1 and n_clips > 1
+
+        vf_parts = [
+            f"scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos",
+            f"crop={VIDEO_WIDTH}:{VIDEO_HEIGHT}",
+            "unsharp=5:5:0.75:5:5:0.0",
+            f"fps={VIDEO_FPS}",
+            "format=yuv420p",
+            "settb=1/90000",
+        ]
+        tpad_args = []
+        if has_prev:
+            tpad_args.append(f"start_mode=clone:start_duration={pad_each:.3f}")
+        if has_next:
+            tail_ext = max(0.0, src_dur - src_v_dur) + pad_each
+            tpad_args.append(f"stop_mode=clone:stop_duration={tail_ext:.3f}")
+        elif src_dur > src_v_dur + 0.02:
+            tpad_args.append(f"stop_mode=clone:stop_duration={(src_dur - src_v_dur):.3f}")
+        if tpad_args:
+            vf_parts.append("tpad=" + ":".join(tpad_args))
+        vf = ",".join(vf_parts)
+
+        target_dur = src_dur + (pad_each if has_prev else 0.0) + (pad_each if has_next else 0.0)
+
         if has_audio:
+            af_parts = [
+                "aresample=48000",
+                "aformat=sample_fmts=fltp:channel_layouts=stereo",
+                "afade=t=in:st=0:d=0.015",
+            ]
+            # Tiny 15ms de-click fade only at very end of real audio (never cutting words!)
+            fade_out_st = max(0.05, src_a_dur - 0.015)
+            af_parts.append(f"afade=t=out:st={fade_out_st:.3f}:d=0.015")
+            if has_prev:
+                delay_ms = int(round(pad_each * 1000))
+                af_parts.append(f"adelay={delay_ms}|{delay_ms}")
+            af_parts.append("apad")
             cmd = [
-                ffmpeg_exe, "-y", "-ss", f"{trim_s:.2f}", "-i", rc,
-                "-vf", vf, "-af", "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo",
+                ffmpeg_exe, "-y", "-i", rc,
+                "-vf", vf,
+                "-af", ",".join(af_parts),
+                "-t", f"{target_dur:.3f}",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", seg,
             ]
         else:
             cmd = [
-                ffmpeg_exe, "-y", "-ss", f"{trim_s:.2f}", "-i", rc,
+                ffmpeg_exe, "-y", "-i", rc,
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-                "-shortest", "-vf", vf,
+                "-vf", vf,
+                "-t", f"{target_dur:.3f}",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", seg,
             ]
@@ -423,10 +476,9 @@ def assemble_flow_clips_with_native_audio(
         if res_n.returncode != 0 or not os.path.exists(seg):
             raise RuntimeError(f"FFmpeg clip normalize error on {os.path.basename(rc)}: {(res_n.stderr or '')[-350:]}")
         norm_clips.append(seg)
-        durs.append(max(1.0, _probe_duration(ffmpeg_exe, seg)))
+        durs.append(max(1.0, _probe_video_duration(ffmpeg_exe, seg)))
 
     merged_no_subs = os.path.join(norm_dir, "merged_flow_audio.mp4")
-    fade = 0.18 if len(norm_clips) > 1 else 0.0
     if len(norm_clips) > 1:
         inputs = []
         for s in norm_clips:
@@ -438,7 +490,7 @@ def assemble_flow_clips_with_native_audio(
             ov = f"[v{i}]" if i < len(norm_clips) - 1 else "[vout]"
             oa = f"[a{i}]" if i < len(norm_clips) - 1 else "[aout]"
             v_filters.append(f"{prev_v}[{i}:v]xfade=transition=dissolve:duration={fade:.2f}:offset={max(0.1, offset):.3f}{ov}")
-            a_filters.append(f"{prev_a}[{i}:a]acrossfade=d={fade:.2f}{oa}")
+            a_filters.append(f"{prev_a}[{i}:a]acrossfade=d={fade:.2f}:c1=tri:c2=tri{oa}")
             prev_v, prev_a = ov, oa
             offset += durs[i] - fade
         fc = ";".join(v_filters + a_filters)
@@ -452,6 +504,7 @@ def assemble_flow_clips_with_native_audio(
             capture_output=True, text=True,
         )
         if r_m.returncode != 0 or not os.path.exists(merged_no_subs):
+            print(f"[!] xfade merge fallback to concat: {(r_m.stderr or '')[-300:]}")
             concat_txt = os.path.join(norm_dir, "concat.txt")
             with open(concat_txt, "w", encoding="utf-8") as f:
                 for s in norm_clips:
@@ -476,6 +529,7 @@ def assemble_flow_clips_with_native_audio(
         ass_filter = f"ass='{ass_esc}'"
 
     use_logo = bool(logo_path and os.path.exists(logo_path) and logo_position != "none")
+    badge_png = ""
     cmd_final = [ffmpeg_exe, "-y", "-i", merged_no_subs]
 
     if use_logo:
@@ -515,6 +569,11 @@ def assemble_flow_clips_with_native_audio(
 
     return {
         "video_path": out_mp4,
+        "clean_thumb_source": merged_no_subs,
+        "badge_png": badge_png if use_logo and os.path.exists(badge_png) else "",
+        "logo_position": logo_position,
+        "logo_margin_x": logo_margin_x,
+        "logo_margin_y": logo_margin_y,
         "preview_jpg": preview_jpg if os.path.exists(preview_jpg) else None,
         "duration": final_dur,
         "size_mb": round(os.path.getsize(out_mp4) / (1024 * 1024), 2),

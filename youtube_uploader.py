@@ -98,7 +98,8 @@ def upload_short_to_youtube(
     description: str, 
     tags: Optional[list] = None, 
     schedule_delay_hours: int = 0,
-    privacy_status: str = "public"
+    privacy_status: str = "public",
+    thumbnail_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Uploads a video to YouTube with SEO metadata and scheduling."""
     try:
@@ -156,10 +157,26 @@ def upload_short_to_youtube(
 
         video_id = response.get("id")
         print(f"[+] Video uploaded successfully! YouTube URL: https://youtube.com/shorts/{video_id}")
+
+        thumb_uploaded = False
+        thumb_warning = ""
+        if thumbnail_path and os.path.exists(thumbnail_path):
+            try:
+                mime = "image/png" if thumbnail_path.lower().endswith(".png") else "image/jpeg"
+                thumb_media = MediaFileUpload(thumbnail_path, mimetype=mime)
+                youtube.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
+                thumb_uploaded = True
+                print(f"[+] Uploaded custom thumbnail for {video_id}: {thumbnail_path}")
+            except Exception as te:
+                thumb_warning = f"Video uploaded, but custom thumbnail failed ({te})"
+                print(f"[!] {thumb_warning}")
+
         return {
-            "success": True, 
-            "video_id": video_id, 
-            "url": f"https://youtube.com/shorts/{video_id}"
+            "success": True,
+            "video_id": video_id,
+            "url": f"https://youtube.com/shorts/{video_id}",
+            "thumbnail_uploaded": thumb_uploaded,
+            "thumbnail_warning": thumb_warning,
         }
     except Exception as e:
         error_msg = str(e)

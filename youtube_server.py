@@ -138,6 +138,9 @@ async def handle_publish(request):
         if not video_filename or not video_path.exists():
             return web.json_response({"success": False, "error": f"Video not found: {video_filename}"}, status=404)
 
+        thumb_fn = (data.get("thumbnail_filename") or "").strip()
+        thumb_path = str(OUTPUT_DIR / thumb_fn) if thumb_fn and (OUTPUT_DIR / thumb_fn).exists() else (data.get("thumbnail_path") or None)
+
         loop = asyncio.get_event_loop()
         res_dict = await loop.run_in_executor(
             None,
@@ -147,11 +150,18 @@ async def handle_publish(request):
                 description=data.get("description", ""),
                 tags=data.get("tags", []),
                 privacy_status=data.get("privacy", "public"),
+                thumbnail_path=thumb_path,
             ),
         )
         if res_dict.get("success"):
             vid = res_dict.get("video_id")
-            return web.json_response({"success": True, "video_id": vid, "video_url": f"https://youtube.com/shorts/{vid}"})
+            return web.json_response({
+                "success": True,
+                "video_id": vid,
+                "video_url": f"https://youtube.com/shorts/{vid}",
+                "thumbnail_uploaded": bool(res_dict.get("thumbnail_uploaded")),
+                "thumbnail_warning": res_dict.get("thumbnail_warning", ""),
+            })
         return web.json_response({"success": False, "error": res_dict.get("error", "Upload failed")}, status=400)
     except Exception as e:
         return web.json_response({"success": False, "error": str(e)}, status=500)

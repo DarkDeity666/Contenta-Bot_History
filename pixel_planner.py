@@ -10,7 +10,7 @@ import json
 import re
 import urllib.parse
 import urllib.request
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from config import GEMINI_API_KEY
 
 RETRO_3D_STYLE_ANCHOR = (
@@ -229,24 +229,44 @@ def _research_internet_era_brief(title: str, script_text: str) -> str:
         except Exception:
             pass
 
-    # Live internet Wikipedia search -> summary fallback (no API key required)
-    try:
-        query = re.sub(r"[^a-zA-Z0-9\s]", " ", title).strip() or "World history"
-        s_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(query)}&format=json&srlimit=1"
-        req = urllib.request.Request(s_url, headers={"User-Agent": "TimeRiddlesStudio/1.0"})
-        with urllib.request.urlopen(req, timeout=3.5) as r:
-            sd = json.loads(r.read().decode("utf-8"))
-        hits = sd.get("query", {}).get("search", [])
-        page_title = hits[0]["title"] if hits else query
-        sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(page_title.replace(' ', '_'))}"
-        req2 = urllib.request.Request(sum_url, headers={"User-Agent": "TimeRiddlesStudio/1.0"})
-        with urllib.request.urlopen(req2, timeout=3.5) as r2:
-            d = json.loads(r2.read().decode("utf-8"))
-            if d.get("extract"):
-                return d["extract"][:340]
-    except Exception:
-        pass
-    return ""
+    # Live internet Wikipedia search -> (wiki_title, summary) fallback (no API key required)
+    _, summary = _search_wikipedia_topic(title)
+    return summary
+
+
+def _search_wikipedia_topic(query: str) -> Tuple[str, str]:
+    """Searches English Wikipedia with progressive query fallback via requests and returns (page_title, summary)."""
+    import requests
+    clean_q = re.sub(r"[^a-zA-Z0-9\s]", " ", query or "").strip() or "World history"
+    tokens = clean_q.split()
+    candidates = [clean_q]
+    if len(tokens) > 2:
+        candidates.append(" ".join(tokens[:2]))
+        if re.match(r"^\d{4}$", tokens[-1]):
+            candidates.append(f"{tokens[0]} {tokens[-1]}")
+    # Add meaningful nouns fallback if multi-word capitalized query missed
+    headers = {"User-Agent": "TimeRiddlesStudio/1.0 (https://github.com/time-riddles)"}
+    for q in candidates:
+        try:
+            r = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={"action": "query", "list": "search", "srsearch": q, "format": "json", "srlimit": 1},
+                headers=headers,
+                timeout=5.0,
+            )
+            if r.status_code != 200:
+                continue
+            hits = (r.json().get("query") or {}).get("search") or []
+            if not hits:
+                continue
+            page_title = hits[0]["title"]
+            sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(page_title.replace(' ', '_'))}"
+            r2 = requests.get(sum_url, headers=headers, timeout=5.0)
+            extract = (r2.json().get("extract") or "")[:360] if r2.status_code == 200 else ""
+            return page_title, extract
+        except Exception:
+            continue
+    return "", ""
 
 
 def build_master_style_header(era: Dict[str, str], upgrade_boost: str = "") -> str:
@@ -459,36 +479,139 @@ def plan_pixel_video(
     return base
 
 
-def _make_curiosity_question_title(subject_hook: str, script_text: str) -> str:
-    """Turns a historical topic/hook into a punchy curiosity-gap question title (< 88 chars)."""
-    s = re.sub(r"\s+", " ", (subject_hook or "").strip()).strip(" .,-:;!?")
-    if not s:
-        s = "Something Strange Happened in History"
-    # Strip trailing filler "#shorts" before rewriting
-    s = re.sub(r"\s*#shorts\b", "", s, flags=re.I).strip()
+def _derive_topic_from_transcript(title_hint: str, script_text: str) -> Tuple[str, str]:
+    """
+    Infers a crisp subject hook and clean web-search query from Whisper transcript + optional title hint.
+    Strictly ignores folder codes/names like 'yt 3', 'yt5', 'New Folder', 'Downloads', 'Clips', etc.
+    """
+    generic_hints = {
+        "new folder", "downloads", "desktop", "videos", "clips", "channel short",
+        "manual flow short", "untitled", "shorts", "video", "batch", "test", "draft",
+    }
+    raw_hint = re.sub(r"[^a-zA-Z0-9\s':,\-!?]", " ", (title_hint or "").strip())
+    raw_hint = re.sub(r"\s+", " ", raw_hint).strip()
+    low_hint = raw_hint.lower()
 
-    # If already a strong question, keep it concise
-    if "?" in (subject_hook or ""):
-        base = s + "?"
-    else:
-        # Keep the opening setup tight (first clause or <= 52 chars) so question tail fits cleanly
-        words = s.split()
-        if len(words) > 8:
-            s = " ".join(words[:8]).rstrip(" ,;:-")
-        low = (script_text or s).lower()
-        if any(k in low for k in ("secret", "hidden", "conspiracy", "mystery", "disappeared", "vanished")):
-            tail = "... Wait, What Was the Real Secret?"
-        elif any(k in low for k in ("war", "bunker", "betrayed", "killed", "died", "collapsed", "sank", "attack")):
-            tail = "... Wait, What Happened Next?"
-        elif any(k in low for k in ("mistake", "ban", "law", "stupid", "weird", "absurd", "chaos")):
-            tail = "... Why Did It Backfire So Badly?"
+    text = re.sub(r"\s+", " ", (script_text or "").strip())
+    has_rich_transcript = len(text.split()) >= 5
+    looks_like_folder_code = bool(
+        re.match(r"^(?:yt|vid|video|part|clip|short|test|folder|batch|draft|scene|file|ep|pt)[\s._-]*\d*$", low_hint)
+    )
+    is_generic = (not raw_hint) or (low_hint in generic_hints) or looks_like_folder_code or (has_rich_transcript and len(raw_hint) <= 10)
+
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    first_line = sentences[0] if sentences else text[:110]
+
+    # Extract named historical entities & 4-digit years from transcript/script for accurate web search
+    entities = re.findall(r"\b[A-Z][a-zA-Z]{2,}(?:\s+[A-Z][a-zA-Z]{2,}){0,2}\b", text)
+    stop_ent = {"The", "This", "That", "When", "Then", "After", "Before", "Inside", "While", "During", "Because", "However", "In", "On", "At", "By", "Why", "Did", "How", "Yes"}
+    uniq_ent: List[str] = []
+    for ent in entities:
+        if ent.split()[0] in stop_ent:
+            ent = " ".join(ent.split()[1:]).strip()
+        if len(ent) >= 3 and ent not in uniq_ent:
+            uniq_ent.append(ent)
+    years = re.findall(r"\b(?:1[0-9]{3}|20[0-2][0-9])\b", text)
+
+    hook = "" if is_generic else raw_hint
+    if not hook:
+        if "?" in first_line and len(first_line) <= 105:
+            # Keep natural question intact without chopping mid-verb
+            hook = first_line[:92].rsplit(" ", 1)[0] + "?" if len(first_line) > 84 else first_line
         else:
-            tail = "... But What Really Happened?"
-        base = f"{s}{tail}"
+            clean_first = re.sub(r"^(?:in\s+\d{4},?\s*|one\s+(?:day|night),?\s*)", "", first_line, flags=re.I).strip()
+            # Stop cleanly at comma/semicolon clause boundary instead of trailing 'and became'
+            clause = re.split(r"[,;—:]", clean_first or first_line)[0].strip()
+            c_words = clause.split()
+            if 3 <= len(c_words) <= 9:
+                hook = clause
+            else:
+                words = (clean_first or first_line).split()
+                hook = " ".join(words[:8]).rstrip(" ,;:-.") if words else "A Shocking Moment in History"
+            # Avoid dangling trailing conjunctions/prepositions
+            hook = re.sub(r"\s+(?:and|or|but|the|a|an|of|to|in|on|with|for)$", "", hook, flags=re.I).strip()
+
+    stop_search = {
+        "that", "this", "with", "from", "they", "were", "have", "been", "into", "when", "what",
+        "about", "there", "their", "more", "than", "then", "also", "even", "much", "just", "over",
+        "would", "could", "after", "became", "against", "between", "people", "happened", "history",
+        "country", "declared", "something", "around", "turned", "started", "every", "inside", "years",
+    }
+    kw_nouns = [w for w in re.findall(r"\b[a-zA-Z]{4,}\b", text.lower()) if w not in stop_search]
+    freq_n: Dict[str, int] = {}
+    for w in kw_nouns:
+        freq_n[w] = freq_n.get(w, 0) + 1
+    top_nouns = [k for k, _ in sorted(freq_n.items(), key=lambda kv: -kv[1])[:4]]
+
+    search_terms = uniq_ent[:3] + [n for n in top_nouns if n not in " ".join(uniq_ent).lower()][:2] + years[:1]
+    search_query = " ".join(search_terms).strip() if search_terms else hook
+    return hook, search_query
+
+
+def _make_curiosity_question_title(subject_hook: str, script_text: str, wiki_title: str = "") -> str:
+    """
+    Builds a real, topic-specific curiosity question title from the story/Wikipedia topic.
+    Never appends repetitive generic tails like 'Wait, What Happened Next?'.
+    """
+    text = re.sub(r"\s+", " ", (script_text or "").strip())
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    years = re.findall(r"\b(?:1[0-9]{3}|20[0-2][0-9])\b", text)
+    year_str = f" in {years[0]}" if years else ""
+
+    # 1. If the script/video itself asks a crisp story question (like "Did Britain...", "Why did America..."), use it cleanly!
+    for sent in sentences:
+        if "?" in sent and 22 <= len(sent) <= 95 and "worth thinking" not in sent.lower():
+            q = re.sub(r"\s*#shorts\b", "", sent, flags=re.I).strip()
+            q = re.sub(r"\bin the middle of the\s+(?:past\s+)?(\d{4})\b", r"in \1", q, flags=re.I)
+            if len(q) > 88:
+                q = q[:85].rsplit(" ", 1)[0].rstrip(" ,;:-") + "?"
+            return q if len(q) > 82 else f"{q} #Shorts"
+
+    clean_wiki = re.sub(r"\s*\([^)]*\)", "", (wiki_title or "").strip()).strip()
+    clean_hook = re.sub(r"\s*#shorts\b", "", (subject_hook or "").strip(), flags=re.I).strip(" .,-:;!?")
+
+    # 2. If Wikipedia identified the exact event (e.g. "Emu War", "Suez Crisis", "Battle of Iwo Jima"):
+    if clean_wiki and len(clean_wiki) >= 4:
+        low_w = clean_wiki.lower()
+        yr_part = f" ({years[0]})" if years and years[0] not in clean_wiki else ""
+        if any(k in low_w for k in ("war", "battle", "crisis", "murder", "sinking", "disaster", "siege", "raid")):
+            base = f"The {clean_wiki}{yr_part} — Why Did It Really Happen?"
+        else:
+            base = f"The True Story of {clean_wiki}{yr_part} — How Did It End?"
+    elif clean_hook:
+        if "?" in (subject_hook or ""):
+            base = f"{clean_hook}?"
+        else:
+            yr_tag = f" ({years[0]})" if years and years[0] not in clean_hook else ""
+            cap_hook = clean_hook[0].upper() + clean_hook[1:]
+            base = f"{cap_hook}{yr_tag} — How Did History React?"
+    else:
+        base = "How Did This Forgotten Moment in History Happen?"
 
     if len(base) > 88:
         base = base[:85].rsplit(" ", 1)[0].rstrip(" ,;:-") + "?"
     return base if len(base) > 82 else f"{base} #Shorts"
+
+
+def _make_thumbnail_label(wiki_title: str, subject_hook: str, script_text: str) -> str:
+    """Returns a short, punchy 2-4 word topic label for the thumbnail (never folder codes or filler)."""
+    text = re.sub(r"\s+", " ", (script_text or "").strip())
+    years = re.findall(r"\b(?:1[0-9]{3}|20[0-2][0-9])\b", text)
+    yr = years[0] if years else ""
+    clean_wiki = re.sub(r"\s*\([^)]*\)", "", (wiki_title or "").strip()).strip()
+    if clean_wiki and 3 <= len(clean_wiki) <= 22:
+        lbl = f"{clean_wiki.upper()} {yr}".strip() if (yr and yr not in clean_wiki) else clean_wiki.upper()
+        return lbl[:24]
+
+    # Pick strongest topic words / capitalized names from script
+    ents = re.findall(r"\b[A-Z][a-zA-Z]{2,}(?:\s+[A-Z][a-zA-Z]{2,})?\b", text)
+    skip = {"Why", "How", "Did", "The", "One", "This", "That", "In", "When", "Instead", "Eventually", "World"}
+    good = [e for e in ents if e not in skip]
+    if good:
+        core = good[0].upper()
+        return f"{core} {yr}".strip()[:24] if (yr and yr not in core) else core[:24]
+    words = [w.upper() for w in re.findall(r"\b[a-zA-Z]{4,}\b", subject_hook or text)[:3]]
+    return (" ".join(words[:2]) + (f" {yr}" if yr else "")).strip()[:24] or "TRUE HISTORY"
 
 
 def generate_youtube_metadata(
@@ -497,18 +620,22 @@ def generate_youtube_metadata(
     research_notes: str = "",
     fetch_web: bool = True,
 ) -> Dict[str, Any]:
-    clean_hint = re.sub(r"[^a-zA-Z0-9\s':,\-!?]", "", (title_hint or "").strip())
+    clean_hint, search_query = _derive_topic_from_transcript(title_hint, script_text)
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", (script_text or "").strip()) if s.strip()]
     first_line = sentences[0] if sentences else (script_text or "").strip()[:120]
     last_line = sentences[-1] if len(sentences) > 1 else ""
-    if not clean_hint:
-        clean_hint = first_line[:74].rstrip(" ,;:")
 
+    wiki_title = ""
     web_summary = (research_notes or "").strip()
-    if fetch_web and not web_summary and (clean_hint or first_line):
-        web_summary = _research_internet_era_brief(clean_hint or first_line[:60], script_text or clean_hint)
+    if fetch_web and (search_query or first_line):
+        wt, ws = _search_wikipedia_topic(search_query or clean_hint or first_line[:60])
+        if wt:
+            wiki_title = wt
+        if ws and not web_summary:
+            web_summary = ws
 
-    yt_title = _make_curiosity_question_title(clean_hint, script_text)
+    yt_title = _make_curiosity_question_title(clean_hint, script_text, wiki_title=wiki_title)
+    thumb_label = _make_thumbnail_label(wiki_title, clean_hint, script_text)
 
     words = [w.lower() for w in re.findall(r"\b[a-zA-Z]{4,}\b", f"{script_text} {web_summary}")]
     freq: Dict[str, int] = {}
@@ -564,6 +691,9 @@ def generate_youtube_metadata(
         "#History #HistoryShorts #DidYouKnow #Retro3D #TimeRiddles #Shorts " + " ".join(f"#{k}" for k in top_kw[:5]),
     ])
     return {
+        "topic_hook": wiki_title or clean_hint,
+        "thumbnail_label": thumb_label,
+        "wiki_title": wiki_title,
         "youtube_title": yt_title,
         "description": "\n".join(desc_parts),
         "tags": tags[:15],

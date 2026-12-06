@@ -3,29 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Time Riddles | Merge, Preview &amp; Upload</title>
+  <title>Time Riddles — Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-icon">👾</div>
-      <div>
-        <h1>Time Riddles Studio</h1>
-        <span>Merge · Cover Logo · Upload</span>
-      </div>
+      <img src="/api/studio/channel-logo/image" alt="Time Riddles" class="brand-mark" />
+      <h1>Time Riddles <span>Studio</span></h1>
     </div>
 
-    <div class="nav-pills">
-      <button class="nav-pill active" data-tab="tab-merge">1. Merge</button>
-      <button class="nav-pill" data-tab="tab-preview">2. Preview</button>
-      <button class="nav-pill" data-tab="tab-upload">3. Upload</button>
-    </div>
+    <nav class="nav-pills" aria-label="Workspace navigation">
+      <button class="nav-pill active" data-tab="tab-merge">Merge</button>
+      <button class="nav-pill" data-tab="tab-preview" id="navPreviewTab">Preview</button>
+      <button class="nav-pill" data-tab="tab-upload" id="navUploadTab">Uploads</button>
+    </nav>
 
     <div class="header-status">
+      <span class="pill" id="pendingHeaderPill">Pending: 0</span>
       <span class="pill">
         <span class="dot" id="ytStatusDot"></span>
         <span id="ytStatusLabel">YouTube Disconnected</span>
@@ -34,131 +32,171 @@
   </header>
 
   <main class="container">
-    <!-- PAGE 1: MERGE (ONLY 3 CONTROLS: SCRIPT + SELECT FOLDER + START MERGE) -->
+    <!-- TAB 1: MERGE -->
     <section id="tab-merge" class="tab-pane active">
-      <div class="card">
-        <div class="step-head">
-          <div class="step-badge">
-            <span class="step-num">1</span>
-            <span>Merge Scene Parts &amp; Hide Gemini Logo</span>
-          </div>
-          <span class="badge ready">Channel Logo Auto-Applied</span>
-        </div>
-
-        <!-- 1. SCRIPT -->
-        <div style="margin-bottom:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <label class="field-lbl" for="inputScript" style="margin-bottom:0;">1. Script (Auto-Searches Web for Question Title, Description &amp; Captions)</label>
-            <span class="meta-mono" id="scriptStats" style="font-size:11.5px; color:var(--muted);">0 words</span>
-          </div>
-          <textarea id="inputScript" class="form-textarea" rows="7" placeholder="Paste your history script here... When you merge, the app automatically searches online to create an intriguing question-style YouTube title and full description, syncs captions, and covers the Gemini corner watermark with your channel logo."></textarea>
-        </div>
-
-        <!-- 2. SELECT FOLDER -->
-        <div class="manual-merge-box" style="margin-bottom:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div class="container-narrow">
+        <div class="card">
+          <div class="step-head">
             <div>
-              <div style="font-weight:700; font-size:13.5px; color:#6ee7b7;">2. Select Video Folder (Part 1, Part 2, ...)</div>
-              <div style="font-size:12px; color:var(--muted);" id="folderStatusHint">Pick the folder containing your video parts — sorted automatically in numeric Part order.</div>
+              <div class="section-title">Assemble Clips</div>
+              <div class="section-sub">Select a folder of parts (part-1, part-2...) — speech transcription, web title/description, thumbnail, and logo overlay run automatically.</div>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="file" id="manualFolderInput" webkitdirectory directory multiple accept="video/*" class="hidden" />
-              <button type="button" class="btn-outline" id="btnChooseFolder">📁 Select Folder</button>
-              <button type="button" class="btn-outline btn-sm hidden" id="btnClearFolder">Clear</button>
-            </div>
+            <span class="badge ready">Logo Overlay Active</span>
           </div>
-          <div id="manualClipsList" class="manual-clips-list hidden"></div>
-        </div>
 
-        <!-- 3. START MERGE -->
-        <div style="display:flex; justify-content:flex-end; align-items:center; gap:12px;">
-          <button type="button" class="btn-like" id="btnStartMerge" disabled style="padding:12px 24px; font-size:14.5px;">🎬 3. Start Merge</button>
-        </div>
+          <!-- Folder Selector -->
+          <div class="drop-zone" style="margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+              <div>
+                <div style="font-weight:600; font-size:13.5px;">Scene Folder</div>
+                <div style="font-size:12px; color:var(--muted);" id="folderStatusHint">Select a folder containing ordered video clips.</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input type="file" id="manualFolderInput" webkitdirectory directory multiple accept="video/*" class="hidden" />
+                <button type="button" class="btn-outline" id="btnChooseFolder">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  Select Folder
+                </button>
+                <button type="button" class="btn-outline btn-sm hidden" id="btnClearFolder">Clear</button>
+              </div>
+            </div>
+            <div id="manualClipsList" class="parts-list hidden"></div>
+          </div>
 
-        <div class="progress-banner hidden" id="loadingBanner" style="margin-top:14px;">
-          <div class="spinner"></div>
-          <span id="loadingText">Merging parts, covering Gemini logo, searching web title &amp; description...</span>
+          <!-- Optional Script -->
+          <div style="margin-bottom:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <label class="field-lbl" for="inputScript" style="margin-bottom:0;">Script (Optional)</label>
+              <span class="meta-mono" id="scriptStats">Auto-detect from audio</span>
+            </div>
+            <textarea id="inputScript" class="form-textarea" rows="3" placeholder="Leave empty to auto-detect title, description, captions, and thumbnail directly from the video narration."></textarea>
+          </div>
+
+          <!-- Batch Queue -->
+          <div id="mergeQueueBox" class="hidden" style="margin-bottom:18px;">
+            <label class="field-lbl">Queued Videos</label>
+            <div id="mergeQueueList" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <button type="button" class="btn-outline" id="btnAddQueue" disabled>
+              <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Add to Queue
+            </button>
+            <button type="button" class="btn-primary" id="btnStartMerge" disabled>Start Merge</button>
+          </div>
+
+          <div class="progress-banner hidden" id="loadingBanner">
+            <div class="spinner"></div>
+            <span id="loadingText">Processing video...</span>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- PAGE 2: PREVIEW + AUTO TITLE/DESC + CONNECT YT + UPLOAD -->
+    <!-- TAB 2: PREVIEW & PUBLISH -->
     <section id="tab-preview" class="tab-pane">
       <div class="card">
         <div class="step-head">
-          <div class="step-badge">
-            <span class="step-num">2</span>
-            <span>Preview Merged Video &amp; Upload to YouTube</span>
+          <div>
+            <div class="section-title">Preview &amp; Publish</div>
+            <div class="section-sub">Review video, thumbnail, and metadata before publishing pending Shorts.</div>
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span class="badge" id="previewYtBadge">YouTube: Not Connected</span>
-            <button type="button" class="btn-outline btn-sm" id="btnPreviewConnectYt">📺 Connect YouTube</button>
+            <span class="badge" id="previewYtBadge">Not Connected</span>
+            <button type="button" class="btn-outline btn-sm" id="btnPreviewConnectYt">Connect YouTube</button>
+            <select id="batchPrivacy" class="form-select" style="padding:6px 10px; font-size:12px;">
+              <option value="public">Public</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="private">Private</option>
+            </select>
+            <button type="button" class="btn-accent btn-sm" id="btnUploadAllPending" disabled>Upload Pending (0)</button>
           </div>
         </div>
 
-        <div id="previewEmptyState" style="text-align:center; padding:42px 16px; color:var(--muted);">
-          Merge a folder on the <strong>1. Merge</strong> tab first (or open any video from <strong>3. Upload</strong>) to preview it here.
+        <div id="batchUploadStatus" style="font-size:12.5px; margin-bottom:12px;"></div>
+
+        <div id="previewStripWrap" class="hidden">
+          <label class="field-lbl">Videos in Workspace</label>
+          <div class="batch-strip" id="previewBatchStrip"></div>
+        </div>
+
+        <div id="previewEmptyState" style="text-align:center; padding:48px 16px; color:var(--muted); font-size:13px;">
+          No video selected. Merge a folder in <strong>Merge</strong> or open a video from <strong>Uploads</strong>.
         </div>
 
         <div class="preview-stage hidden" id="previewStage">
-          <video id="previewVideoPlayer" controls></video>
+          <div class="media-frame">
+            <div class="field-lbl" style="margin-bottom:8px;">Video Output</div>
+            <video id="previewVideoPlayer" controls></video>
+          </div>
 
-          <div style="display:flex; flex-direction:column; gap:12px;">
+          <div class="media-frame thumb-preview-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px;">
+              <span class="field-lbl" style="margin-bottom:0;">Thumbnail</span>
+              <button type="button" class="btn-outline btn-sm" id="btnRegenThumb">Next Frame</button>
+            </div>
+            <img id="previewThumbImg" src="" alt="Generated Thumbnail" class="thumb-preview-img" />
+            <div style="display:flex; gap:6px; margin-top:8px;">
+              <input type="text" id="previewThumbText" class="form-input" placeholder="Label (clear for clean image)" style="font-size:12px; padding:6px 8px;" />
+              <button type="button" class="btn-outline btn-sm" id="btnApplyThumbText">Apply</button>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:14px;">
             <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                <label class="field-lbl" for="previewTitle" style="margin-bottom:0;">YouTube Title (Question Hook — Editable)</label>
-                <button type="button" class="btn-outline btn-sm" id="btnSearchWebMeta">🔍 Search Web Title &amp; Desc</button>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+                <label class="field-lbl" for="previewTitle" style="margin-bottom:0;">YouTube Title</label>
+                <button type="button" class="btn-outline btn-sm" id="btnSearchWebMeta">Refresh from Web</button>
               </div>
-              <input type="text" id="previewTitle" class="form-input" placeholder="e.g. Hitler Locked Himself Inside a Berlin Bunker... Wait, What Happened Next?" />
+              <input type="text" id="previewTitle" class="form-input" />
             </div>
 
             <div>
-              <label class="field-lbl" for="previewDesc">YouTube Description (Web-Researched — Editable)</label>
+              <label class="field-lbl" for="previewDesc">Description</label>
               <textarea id="previewDesc" class="form-textarea" rows="8"></textarea>
             </div>
 
-            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:4px;">
-              <select id="previewPrivacy" class="form-select" style="width:140px;">
-                <option value="public">Public</option>
-                <option value="unlisted">Unlisted</option>
-                <option value="private">Private</option>
-              </select>
-              <button type="button" class="btn-primary" id="btnUploadToYt" style="flex:1; padding:11px 18px;">🚀 Upload to YouTube</button>
-              <a id="btnDownloadVideo" href="#" download class="btn-outline btn-sm">⬇ Save MP4</a>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn-outline btn-sm" id="btnSaveMeta">Save Changes</button>
+              <button type="button" class="btn-primary" id="btnUploadToYt" style="flex:1;">Upload Video + Thumbnail</button>
+              <a id="btnDownloadVideo" href="#" download class="btn-link btn-outline btn-sm">Download MP4</a>
+              <button type="button" class="btn-danger btn-sm" id="btnDeletePreview">Delete</button>
             </div>
-            <div id="previewMetaStats" style="font-size:12px; color:var(--muted);"></div>
-            <div id="previewPublishStatus" style="font-size:13px;"></div>
+            <div class="meta-mono" id="previewMetaStats"></div>
+            <div id="previewPublishStatus" style="font-size:12.5px;"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- PAGE 3: UPLOAD VAULT & YOUTUBE ACCOUNT -->
+    <!-- TAB 3: UPLOADS -->
     <section id="tab-upload" class="tab-pane">
       <div class="card">
-        <div class="step-head">
+        <div class="step-head" style="margin-bottom:0;">
           <div style="display:flex; align-items:center; gap:10px;">
             <span class="dot" id="ytBannerDot"></span>
             <div>
-              <h3 id="ytBannerTitle">YouTube Channel Not Connected</h3>
-              <p id="ytBannerDesc" style="font-size:12.5px; color:var(--muted); margin-top:2px;">Connect your YouTube channel Gmail via OAuth2 to publish directly from Preview.</p>
+              <div class="section-title" id="ytBannerTitle">YouTube Channel Not Connected</div>
+              <div class="section-sub" id="ytBannerDesc">Connect your Google account via OAuth2. Published videos remain locked against re-upload.</div>
             </div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn-primary btn-sm" id="btnAuthYtAction">📺 Connect / Switch YT Gmail</button>
+            <button type="button" class="btn-primary btn-sm" id="btnAuthYtAction">Connect Account</button>
             <button type="button" class="btn-outline btn-sm" id="btnLogoutYt">Disconnect</button>
             <input type="file" id="clientSecretFileInput" accept=".json" hidden />
-            <button type="button" class="btn-outline btn-sm" id="btnUploadSecretFile">Upload client_secret.json</button>
+            <button type="button" class="btn-outline btn-sm" id="btnUploadSecretFile">Load client_secret.json</button>
           </div>
         </div>
       </div>
 
-      <div class="step-head" style="margin-bottom:12px;">
-        <h2 style="font-size:18px;">Ready &amp; Uploaded Videos</h2>
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn-primary btn-sm" id="btnScopeToday">Today</button>
-          <button type="button" class="btn-outline btn-sm" id="btnScopeArchive">All History</button>
-          <button type="button" class="btn-outline btn-sm" id="btnRefreshVideos">↻ Refresh</button>
+      <div class="step-head" style="margin-top:20px; margin-bottom:14px;">
+        <div class="section-title">Library</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="btn-primary btn-sm" id="btnScopePending">Pending (0)</button>
+          <button type="button" class="btn-outline btn-sm" id="btnScopeUploaded">Published (0)</button>
+          <button type="button" class="btn-outline btn-sm" id="btnScopeAll">All</button>
+          <button type="button" class="btn-outline btn-sm" id="btnRefreshVideos">Refresh</button>
         </div>
       </div>
       <div class="video-grid" id="videoGrid"></div>

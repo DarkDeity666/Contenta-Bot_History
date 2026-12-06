@@ -32,6 +32,7 @@ import flow_bot
 import human_audio
 import pixel_planner
 import pixel_sheet_gen
+import thumbnail_gen
 import video_editor
 import youtube_uploader
 
@@ -282,17 +283,24 @@ def _register_batch_entry(
     edit_info: Dict[str, Any],
     flow_status_msg: str,
     estimated_credits: int,
+    thumbnail_filename: str = "",
 ) -> Dict[str, Any]:
-    """Saves/updates the Short metadata in today_batch.json and builds the studio response payload."""
+    """Saves/updates the Short metadata + paired thumbnail in today_batch.json."""
     seo = plan.get("seo") or pixel_planner.generate_youtube_metadata(title, spoken_script)
     all_items = [it for it in _load_batch() if it.get("script_id") != sid]
+    thumb_path = OUTPUT_DIR / thumbnail_filename if thumbnail_filename else None
+    thumb_url = f"/media/{thumbnail_filename}?t={os.path.getmtime(thumb_path)}" if (thumb_path and thumb_path.exists()) else ""
     entry = {
         "script_id": sid,
         "title": plan.get("title") or title,
         "youtube_title": seo["youtube_title"],
+        "thumbnail_label": plan.get("thumbnail_label") or seo.get("thumbnail_label", ""),
         "description": seo["description"],
         "tags": seo["tags"],
         "video_filename": final_name,
+        "thumbnail_filename": thumbnail_filename,
+        "thumbnail_url": thumb_url,
+        "transcript_text": edit_info.get("transcript_text") or spoken_script,
         "duration": round(duration, 2),
         "size_mb": edit_info["size_mb"],
         "used_flow_clips": edit_info["used_flow_clips"],
@@ -308,6 +316,7 @@ def _register_batch_entry(
         "success": True,
         "entry": entry,
         "video_url": f"/media/{final_name}?t={os.path.getmtime(final_mp4)}",
+        "thumbnail_url": thumb_url,
         "sheet_url": f"/media/jobs/{sid}/character_sheet.png",
         "quota": {"used": len(_today_items()), "max": MAX_SHORTS_PER_DAY},
     }
@@ -327,7 +336,7 @@ async def _merge_flow_clips_to_short(
     logo_size: int = 210,
     logo_margin_x: int = 67,
     logo_margin_y: int = 86,
-    logo_shape: str = "circle",
+    logo_shape: str = "clean",
 ) -> Dict[str, Any]:
     """Merges downloaded/uploaded Flow MP4 clips with native audio + optional channel logo cover + Whisper captions."""
     final_name = f"pixel_short_{sid}.mp4"
@@ -356,25 +365,56 @@ async def _merge_flow_clips_to_short(
         ),
     )
     # Always craft web-researched question title + description from script or Whisper transcript
+    # Never let a bare folder label like 'yt3' override spoken transcript when script was left blank!
     effective_script = spoken_script or edit_info.get("transcript_text", "") or title
+    effective_hint = title if spoken_script else (title if not re.match(r"^(?:yt|vid|video|part|clip|short|test|folder|batch)[\s._-]*\d*$", title, re.I) else "")
     seo = await loop.run_in_executor(
         None,
         lambda: pixel_planner.generate_youtube_metadata(
-            title,
+            effective_hint,
             effective_script,
             research_notes=plan.get("research_notes", ""),
             fetch_web=True,
         ),
     )
+    resolved_title = seo.get("topic_hook") or title
+    plan["title"] = resolved_title
     plan["seo"] = seo
     if seo.get("research_notes"):
         plan["research_notes"] = seo["research_notes"]
+
+    # Local vision analyzer picks sharpest dramatic frame from CLEAN un-captioned video + adds Channel Logo cover
+    thumb_name = f"pixel_short_{sid}_thumb.jpg"
+    thumb_jpg = str(OUTPUT_DIR / thumb_name)
+    thumb_src = edit_info.get("clean_thumb_source") or final_mp4
+    if not os.path.exists(thumb_src):
+        thumb_src = final_mp4
+    thumb_headline = seo.get("thumbnail_label") or seo.get("topic_hook") or seo["youtube_title"]
+    try:
+        await loop.run_in_executor(
+            None,
+            lambda: thumbnail_gen.generate_thumbnail_from_video(
+                thumb_src,
+                thumb_jpg,
+                headline=thumb_headline,
+                variant=0,
+                badge_png=edit_info.get("badge_png", ""),
+                logo_position=edit_info.get("logo_position", logo_position),
+                logo_margin_x=edit_info.get("logo_margin_x", logo_margin_x),
+                logo_margin_y=edit_info.get("logo_margin_y", logo_margin_y),
+            ),
+        )
+    except Exception as te:
+        print(f"[!] Local thumbnail generation warning: {te}")
+        thumb_name = ""
+
+    plan["thumbnail_label"] = thumb_headline
 
     clip_count = len(plan.get("clips") or []) or int(edit_info.get("total_clips") or 1)
     duration = float(edit_info.get("duration") or (clip_count * 10.0))
     payload = _register_batch_entry(
         sid=sid,
-        title=title,
+        title=resolved_title,
         spoken_script=effective_script,
         plan=plan,
         final_name=final_name,
@@ -383,6 +423,7 @@ async def _merge_flow_clips_to_short(
         edit_info=edit_info,
         flow_status_msg=flow_status_msg,
         estimated_credits=estimated_credits,
+        thumbnail_filename=thumb_name,
     )
     payload["ordered_files"] = edit_info.get("ordered_files", [])
     payload["logo_applied"] = bool(logo_path and logo_position != "none")
@@ -447,7 +488,11 @@ def _prepare_manual_merge_job(raw_script: str, title_override: str, custom_brief
         title = title_override or fallback_title
         spoken_script = ""
 
-    sid = _make_job_id(title, spoken_script or title)
+    base_sid = _make_job_id(title, spoken_script or title)
+    sid = base_sid
+    existing_by_sid = {it.get("script_id"): it for it in _load_batch()}
+    if sid in existing_by_sid and existing_by_sid[sid].get("uploaded_video_id"):
+        sid = f"{base_sid}_{os.urandom(2).hex()}"
     job_dir = JOBS_DIR / sid
     clips_dir = job_dir / "clips"
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -515,7 +560,7 @@ async def _finalize_plan_and_merge(
         logo_size=int(watermark_opts.get("logo_size") or 210),
         logo_margin_x=int(watermark_opts.get("logo_margin_x") if watermark_opts.get("logo_margin_x") is not None else 67),
         logo_margin_y=int(watermark_opts.get("logo_margin_y") if watermark_opts.get("logo_margin_y") is not None else 86),
-        logo_shape=str(watermark_opts.get("logo_shape") or "circle"),
+        logo_shape=str(watermark_opts.get("logo_shape") or "clean"),
     )
 
 
@@ -636,7 +681,7 @@ async def api_merge_folder(request):
             "logo_size": data.get("logo_size", 210),
             "logo_margin_x": data.get("logo_margin_x", 67),
             "logo_margin_y": data.get("logo_margin_y", 86),
-            "logo_shape": data.get("logo_shape", "circle"),
+            "logo_shape": data.get("logo_shape", "clean"),
         }
         res_payload = await _finalize_plan_and_merge(
             ctx=ctx,
@@ -856,6 +901,12 @@ async def api_get_videos(request):
 
     if scope == "archive":
         items = [it for it in all_items if it.get("batch_date") != today_date]
+    elif scope == "pending":
+        items = [it for it in all_items if not it.get("uploaded_video_id")]
+    elif scope == "uploaded":
+        items = [it for it in all_items if it.get("uploaded_video_id")]
+    elif scope == "all":
+        items = all_items
     else:
         items = [it for it in all_items if it.get("batch_date") == today_date]
 
@@ -865,19 +916,83 @@ async def api_get_videos(request):
         fpath = OUTPUT_DIR / fn
         if not fn or not fpath.exists():
             continue
+        tfn = it.get("thumbnail_filename") or ""
+        tpath = OUTPUT_DIR / tfn if tfn else None
+        turl = f"/media/{tfn}?t={int(tpath.stat().st_mtime)}" if (tpath and tpath.exists()) else ""
         videos.append({
             **it,
             "index": idx + 1,
             "url": f"/media/{fn}",
+            "thumbnail_url": turl,
             "sheet_url": f"/media/jobs/{it.get('script_id')}/character_sheet.png",
             "size_mb": round(fpath.stat().st_size / (1024 * 1024), 2),
         })
 
+    pending_cnt = sum(1 for it in all_items if not it.get("uploaded_video_id") and (OUTPUT_DIR / (it.get("video_filename") or "")).exists())
+    uploaded_cnt = sum(1 for it in all_items if it.get("uploaded_video_id") and (OUTPUT_DIR / (it.get("video_filename") or "")).exists())
+
     return web.json_response({
         "videos": videos,
         "scope": scope,
+        "counts": {"pending": pending_cnt, "uploaded": uploaded_cnt, "total": pending_cnt + uploaded_cnt},
         "quota": {"used": len(_today_items()), "max": MAX_SHORTS_PER_DAY},
     })
+
+
+async def api_update_video_meta(request):
+    """Persists edited Title / Description / Tags for a merged video before batch YouTube upload."""
+    try:
+        data = await request.json()
+        vf = (data.get("video_filename") or "").strip()
+        if not vf:
+            return web.json_response({"success": False, "error": "Missing video_filename"}, status=400)
+        items = _load_batch()
+        updated = None
+        for it in items:
+            if it.get("video_filename") == vf:
+                if "title" in data:
+                    it["youtube_title"] = (data.get("title") or "").strip()
+                if "description" in data:
+                    it["description"] = data.get("description") or ""
+                if isinstance(data.get("tags"), list):
+                    it["tags"] = data["tags"]
+                updated = it
+                break
+        if not updated:
+            return web.json_response({"success": False, "error": "Video entry not found"}, status=404)
+        _save_batch(items)
+        return web.json_response({"success": True, "entry": updated})
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+
+async def api_delete_video(request):
+    """Removes an un-uploaded merged video cleanly from today_batch.json and output/."""
+    try:
+        data = await request.json()
+        vf = (data.get("video_filename") or "").strip()
+        if not vf:
+            return web.json_response({"success": False, "error": "Missing video_filename"}, status=400)
+        items = _load_batch()
+        target = next((it for it in items if it.get("video_filename") == vf), None)
+        if not target:
+            return web.json_response({"success": False, "error": "Video not found"}, status=404)
+        if target.get("uploaded_video_id"):
+            return web.json_response({"success": False, "error": "Already published on YouTube — cannot delete."}, status=409)
+
+        sid = target.get("script_id", "")
+        _save_batch([it for it in items if it.get("video_filename") != vf])
+        for fn in (vf, target.get("thumbnail_filename", ""), vf.replace(".mp4", "_preview.jpg")):
+            if fn and (OUTPUT_DIR / fn).exists():
+                try:
+                    (OUTPUT_DIR / fn).unlink()
+                except OSError:
+                    pass
+        if sid and (JOBS_DIR / sid).exists():
+            shutil.rmtree(JOBS_DIR / sid, ignore_errors=True)
+        return web.json_response({"success": True, "deleted": vf})
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
 
 
 async def api_youtube_status(request):
@@ -951,15 +1066,82 @@ async def api_youtube_logout(request):
         return web.json_response({"success": False, "error": str(e)})
 
 
+async def api_regenerate_thumbnail(request):
+    """Generates a fresh thumbnail from a video's top scored keyframes using current title headline."""
+    try:
+        data = await request.json()
+        vf = (data.get("video_filename") or "").strip()
+        if not vf or not (OUTPUT_DIR / vf).exists():
+            return web.json_response({"success": False, "error": f"Video not found: {vf}"}, status=404)
+
+        variant = int(data.get("variant") or 0)
+        headline = data.get("thumbnail_label") if "thumbnail_label" in data else (data.get("title") or "").strip()
+        draw_text = bool(data.get("draw_text", True)) and bool((headline or "").strip())
+        items = _load_batch()
+        target_it = next((it for it in items if it.get("video_filename") == vf), None)
+        if headline is None and target_it:
+            headline = target_it.get("thumbnail_label") or target_it.get("title") or ""
+
+        thumb_name = (target_it.get("thumbnail_filename") if target_it else "") or (Path(vf).stem + "_thumb.jpg")
+        thumb_path = OUTPUT_DIR / thumb_name
+        sid_for_it = target_it.get("script_id", "") if target_it else ""
+        clean_src = JOBS_DIR / sid_for_it / "clips" / "_edited_flow" / "merged_flow_audio.mp4" if sid_for_it else None
+        badge_src = JOBS_DIR / sid_for_it / "clips" / "_edited_flow" / "channel_badge.png" if sid_for_it else None
+        src_video = str(clean_src) if (clean_src and clean_src.exists()) else str(OUTPUT_DIR / vf)
+        badge_arg = str(badge_src) if (badge_src and badge_src.exists()) else ""
+        loop = asyncio.get_event_loop()
+        info = await loop.run_in_executor(
+            None,
+            lambda: thumbnail_gen.generate_thumbnail_from_video(
+                src_video, str(thumb_path), headline=headline or "", variant=variant, draw_text=draw_text, badge_png=badge_arg
+            ),
+        )
+        turl = f"/media/{thumb_name}?t={os.path.getmtime(thumb_path)}"
+        if target_it is not None:
+            target_it["thumbnail_filename"] = thumb_name
+            target_it["thumbnail_label"] = headline or ""
+            target_it["thumbnail_url"] = turl
+            _save_batch(items)
+        return web.json_response({"success": True, "thumbnail_filename": thumb_name, "thumbnail_url": turl, **info})
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+
 async def api_upload_execute(request):
     try:
         data = await request.json()
-        video_filename = data.get("video_filename", "")
+        video_filename = (data.get("video_filename") or "").strip()
         video_path = OUTPUT_DIR / video_filename
         if not video_filename or not video_path.exists():
             return web.json_response({"success": False, "error": f"Video not found: {video_filename}"}, status=404)
 
-        res_dict = await _call_service(YOUTUBE_SERVER_URL, "/api/publish", method="POST", json_data=data, timeout=300.0)
+        # Strict backend duplicate-upload guard + resolve paired thumbnail matched to this exact video
+        batch_items = _load_batch()
+        paired_thumb = (data.get("thumbnail_filename") or "").strip()
+        for it in batch_items:
+            if it.get("video_filename") == video_filename:
+                if it.get("uploaded_video_id"):
+                    existing_vid = it["uploaded_video_id"]
+                    return web.json_response({
+                        "success": False,
+                        "already_uploaded": True,
+                        "video_id": existing_vid,
+                        "video_url": f"https://youtube.com/shorts/{existing_vid}",
+                        "error": f"Already uploaded to YouTube ({existing_vid}) — duplicate upload blocked.",
+                    }, status=409)
+                if not paired_thumb:
+                    paired_thumb = (it.get("thumbnail_filename") or "").strip()
+                if data.get("title"):
+                    it["youtube_title"] = data["title"].strip()
+                if "description" in data:
+                    it["description"] = data["description"] or ""
+                _save_batch(batch_items)
+                break
+
+        thumb_path_str = str(OUTPUT_DIR / paired_thumb) if (paired_thumb and (OUTPUT_DIR / paired_thumb).exists()) else None
+        publish_payload = {**data, "thumbnail_filename": paired_thumb}
+
+        res_dict = await _call_service(YOUTUBE_SERVER_URL, "/api/publish", method="POST", json_data=publish_payload, timeout=300.0)
         if res_dict is None:
             loop = asyncio.get_event_loop()
             res_dict = await loop.run_in_executor(
@@ -970,6 +1152,7 @@ async def api_upload_execute(request):
                     description=data.get("description", ""),
                     tags=data.get("tags", []),
                     privacy_status=data.get("privacy", "public"),
+                    thumbnail_path=thumb_path_str,
                 ),
             )
         if res_dict.get("success"):
@@ -979,7 +1162,13 @@ async def api_upload_execute(request):
                 if it.get("video_filename") == video_filename:
                     it["uploaded_video_id"] = vid
             _save_batch(items)
-            return web.json_response({"success": True, "video_id": vid, "video_url": f"https://youtube.com/shorts/{vid}"})
+            return web.json_response({
+                "success": True,
+                "video_id": vid,
+                "video_url": f"https://youtube.com/shorts/{vid}",
+                "thumbnail_uploaded": bool(res_dict.get("thumbnail_uploaded")),
+                "thumbnail_warning": res_dict.get("thumbnail_warning", ""),
+            })
         return web.json_response({"success": False, "error": res_dict.get("error", "Upload failed")}, status=400)
     except Exception as e:
         return web.json_response({"success": False, "error": str(e)}, status=500)
@@ -1023,9 +1212,12 @@ def create_app():
     app.router.add_post("/api/studio/merge-uploaded-clips", api_merge_uploaded_clips)
     app.router.add_post("/api/studio/merge-folder", api_merge_folder)
     app.router.add_post("/api/studio/generate-metadata", api_generate_metadata)
+    app.router.add_post("/api/studio/regenerate-thumbnail", api_regenerate_thumbnail)
     app.router.add_post("/api/studio/render-script", api_run_pipeline)
 
     app.router.add_get("/api/videos", api_get_videos)
+    app.router.add_post("/api/videos/update-meta", api_update_video_meta)
+    app.router.add_post("/api/videos/delete", api_delete_video)
     app.router.add_get("/api/youtube/status", api_youtube_status)
     app.router.add_post("/api/youtube/save-secret", api_youtube_save_secret)
     app.router.add_post("/api/youtube/auth", api_youtube_auth)
