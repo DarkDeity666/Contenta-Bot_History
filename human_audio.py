@@ -217,7 +217,7 @@ def synthesize_human_voice(script_text: str, out_wav: str, voice_preset: str = "
             tmp_mp3 = out_wav + f".seg{idx}.mp3"
             try:
                 rate_pct = int(round((item["speed"] - 1.0) * 100))
-                pitch_hz = 1 if item["role"] in ("hook", "question") else (-1 if item["role"] == "twist" else 0)
+                pitch_hz = 0
                 try:
                     asyncio.run(_synth_edge_sentence(item["text"], preset["voice"], rate_pct, pitch_hz, tmp_mp3))
                 except Exception:

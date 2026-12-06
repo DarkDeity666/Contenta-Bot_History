@@ -325,6 +325,112 @@ button:disabled { opacity: 0.5; cursor: not-allowed; transform: none !important;
   line-height: 1.4;
 }
 
+.scene-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.scene-card {
+  background: var(--input-bg);
+  border: 1px solid var(--border-hi);
+  border-left: 3px solid var(--accent-hi);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scene-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scene-prompt-box {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  background: rgba(8, 10, 18, 0.72);
+  color: #cbd5e1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  resize: vertical;
+}
+
+.manual-merge-box {
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px dashed rgba(16, 185, 129, 0.42);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 6px;
+}
+
+.manual-clips-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.manual-clip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.logo-config-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 16px;
+  align-items: center;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+@media (max-width: 780px) { .logo-config-grid { grid-template-columns: 1fr; } }
+
+.logo-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.channel-logo-thumb {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(234, 179, 8, 0.85);
+  background: #111520;
+  flex-shrink: 0;
+}
+
+.logo-options-wrap {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 640px) { .logo-options-wrap { grid-template-columns: 1fr; } }
+
 .feedback-row {
   display: flex;
   gap: 10px;

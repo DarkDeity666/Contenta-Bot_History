@@ -8,11 +8,94 @@ pixel edges, burns kinetic word-highlighted captions, and masters final 1080x192
 import os
 import re
 import subprocess
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
 from config import VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH
+
+
+def extract_part_sort_key(filename: str) -> Tuple[int, int, str]:
+    """
+    Sorts clip filenames reliably in logical Part / Scene order:
+    'Part 1.mp4', 'Part 2.mp4', ..., 'Part 10.mp4', 'video.mp4', 'video (1).mp4', 'clip_01.mp4'.
+    """
+    base = os.path.splitext(os.path.basename(filename))[0].strip()
+    low = base.lower()
+    # Explicit part/scene/clip number or leading digits: "Part 1", "part_02", "Scene-3", "01 intro"
+    m = re.search(r"(?:part|scene|clip|ep|pt)[\s._-]*(\d+)", low)
+    if m:
+        return (0, int(m.group(1)), low)
+    # Leading number: "1.mp4", "02_scene.mp4"
+    m_lead = re.match(r"^(\d+)(?:\D|$)", low)
+    if m_lead:
+        return (0, int(m_lead.group(1)), low)
+    # Flow browser duplicate suffix: "video.mp4" -> 0, "video (1).mp4" -> 1
+    m_dup = re.match(r"^(.*?)\s*\((\d+)\)$", low)
+    if m_dup:
+        return (1, int(m_dup.group(2)), m_dup.group(1).strip())
+    # Any trailing number fallback: "clip2.mp4"
+    m_tail = re.search(r"(\d+)$", low)
+    if m_tail:
+        return (2, int(m_tail.group(1)), low)
+    return (1, 0, low)
+
+
+def prepare_opaque_logo_badge(
+    logo_path: str,
+    out_png: str,
+    size: int = 210,
+    shape: str = "circle",
+) -> str:
+    """
+    Renders an opaque circular or rounded badge containing the user's channel logo.
+    Opaque backing guarantees any underlying corner watermark (e.g. Gemini sparkle) is 100% hidden.
+    """
+    sz = max(72, min(420, int(size or 210)))
+    # Render mask at 4x resolution for buttery smooth anti-aliased edges
+    ss = sz * 4
+    mask_hi = Image.new("L", (ss, ss), 0)
+    md = ImageDraw.Draw(mask_hi)
+    radius_hi = ss // 2 if shape == "circle" else max(64, ss // 5)
+    if shape == "circle":
+        md.ellipse([0, 0, ss - 1, ss - 1], fill=255)
+    else:
+        md.rounded_rectangle([0, 0, ss - 1, ss - 1], radius=radius_hi, fill=255)
+    mask = mask_hi.resize((sz, sz), Image.Resampling.LANCZOS)
+
+    canvas = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    # Solid opaque navy backing so corner sparkles cannot bleed through
+    card = Image.new("RGBA", (sz, sz), (17, 21, 32, 255))
+    canvas.paste(card, (0, 0), mask)
+
+    with Image.open(logo_path) as src:
+        logo = src.convert("RGBA")
+        side = min(logo.width, logo.height)
+        left = (logo.width - side) // 2
+        top = (logo.height - side) // 2
+        logo_sq = logo.crop((left, top, left + side, top + side))
+
+        pad = 0 if shape == "circle" else max(6, sz // 14)
+        inner_sz = max(16, sz - pad * 2)
+        logo_resized = logo_sq.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+
+        if pad == 0:
+            canvas.paste(logo_resized, (0, 0), mask)
+        else:
+            inner_hi = Image.new("L", (inner_sz * 4, inner_sz * 4), 0)
+            imd = ImageDraw.Draw(inner_hi)
+            inner_rad = max(40, (radius_hi - pad * 2))
+            imd.rounded_rectangle([0, 0, inner_sz * 4 - 1, inner_sz * 4 - 1], radius=inner_rad, fill=255)
+            inner_mask = inner_hi.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+            canvas.paste(logo_resized, (pad, pad), inner_mask)
+
+            rim = ImageDraw.Draw(canvas)
+            border_w = max(2, sz // 48)
+            rim.rounded_rectangle([1, 1, sz - 2, sz - 2], radius=sz // 5, outline=(234, 179, 8, 240), width=border_w)
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_png)), exist_ok=True)
+    canvas.save(out_png, "PNG")
+    return out_png
 
 
 def write_kinetic_ass_subtitles(words: List[Dict[str, Any]], out_ass: str) -> str:
@@ -181,7 +264,9 @@ def assemble_final_short(
                     "-t", f"{target_dur:.3f}", "-vf", vf, "-an",
                     "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", seg_out,
                 ]
-            subprocess.run(cmd, capture_output=True, check=True)
+            res_n = subprocess.run(cmd, capture_output=True, text=True)
+        if res_n.returncode != 0 or not os.path.exists(seg):
+            raise RuntimeError(f"FFmpeg clip normalize error on {os.path.basename(rc)}: {(res_n.stderr or '')[-350:]}")
         else:
             if not allow_preview_fallback:
                 raise FileNotFoundError(f"Missing Flow clip: {raw_clip}")
@@ -267,4 +352,174 @@ def assemble_final_short(
         "size_mb": size_mb,
         "used_flow_clips": used_flow_clips,
         "total_clips": len(beat_spans),
+    }
+
+
+def assemble_flow_clips_with_native_audio(
+    clips_dir: str,
+    spoken_script: str,
+    out_mp4: str,
+    align_fn=None,
+    logo_path: Optional[str] = None,
+    logo_position: str = "bottom_right",
+    logo_size: int = 210,
+    logo_margin_x: int = 67,
+    logo_margin_y: int = 86,
+    logo_shape: str = "circle",
+) -> Dict[str, Any]:
+    """
+    Merges all Flow-generated 10s MP4 scenes directly while keeping Flow's built-in voiceover & SFX audio!
+    Sorts parts numerically (Part 1, Part 2, ...), optionally overlays an opaque Channel Logo badge over
+    the corner Gemini watermark, burns Whisper-synced kinetic captions, normalizes to -14.5 LUFS, and exports 1080x1920 MP4.
+    """
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    norm_dir = os.path.join(clips_dir, "_edited_flow")
+    os.makedirs(norm_dir, exist_ok=True)
+
+    valid_exts = (".mp4", ".mov", ".mkv", ".webm")
+    raw_names = sorted(
+        [
+            fn for fn in os.listdir(clips_dir)
+            if os.path.isfile(os.path.join(clips_dir, fn))
+            and fn.lower().endswith(valid_exts)
+            and not fn.startswith(".")
+            and os.path.getsize(os.path.join(clips_dir, fn)) > 20_000
+        ],
+        key=extract_part_sort_key,
+    )
+    raw_clips = [os.path.join(clips_dir, fn) for fn in raw_names]
+    if not raw_clips:
+        raise FileNotFoundError(f"No valid MP4/video clips found in {clips_dir}")
+
+    norm_clips: List[str] = []
+    durs: List[float] = []
+    for idx, rc in enumerate(raw_clips, start=1):
+        seg = os.path.join(norm_dir, f"norm_{idx:02d}.mp4")
+        # Probe whether clip has an audio stream
+        pr = subprocess.run([ffmpeg_exe, "-i", rc], capture_output=True, text=True)
+        has_audio = "Audio:" in (pr.stderr or "")
+        src_dur = max(1.0, _probe_duration(ffmpeg_exe, rc))
+        trim_s = 0.08 if src_dur > 2.0 else 0.0
+        vf = (
+            f"scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={VIDEO_WIDTH}:{VIDEO_HEIGHT},unsharp=5:5:0.8:5:5:0.0,fps={VIDEO_FPS},settb=AVTB"
+        )
+        if has_audio:
+            cmd = [
+                ffmpeg_exe, "-y", "-ss", f"{trim_s:.2f}", "-i", rc,
+                "-vf", vf, "-af", "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", seg,
+            ]
+        else:
+            cmd = [
+                ffmpeg_exe, "-y", "-ss", f"{trim_s:.2f}", "-i", rc,
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                "-shortest", "-vf", vf,
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", seg,
+            ]
+        res_n = subprocess.run(cmd, capture_output=True, text=True)
+        if res_n.returncode != 0 or not os.path.exists(seg):
+            raise RuntimeError(f"FFmpeg clip normalize error on {os.path.basename(rc)}: {(res_n.stderr or '')[-350:]}")
+        norm_clips.append(seg)
+        durs.append(max(1.0, _probe_duration(ffmpeg_exe, seg)))
+
+    merged_no_subs = os.path.join(norm_dir, "merged_flow_audio.mp4")
+    fade = 0.18 if len(norm_clips) > 1 else 0.0
+    if len(norm_clips) > 1:
+        inputs = []
+        for s in norm_clips:
+            inputs.extend(["-i", s])
+        v_filters, a_filters = [], []
+        prev_v, prev_a = "[0:v]", "[0:a]"
+        offset = durs[0] - fade
+        for i in range(1, len(norm_clips)):
+            ov = f"[v{i}]" if i < len(norm_clips) - 1 else "[vout]"
+            oa = f"[a{i}]" if i < len(norm_clips) - 1 else "[aout]"
+            v_filters.append(f"{prev_v}[{i}:v]xfade=transition=dissolve:duration={fade:.2f}:offset={max(0.1, offset):.3f}{ov}")
+            a_filters.append(f"{prev_a}[{i}:a]acrossfade=d={fade:.2f}{oa}")
+            prev_v, prev_a = ov, oa
+            offset += durs[i] - fade
+        fc = ";".join(v_filters + a_filters)
+        r_m = subprocess.run(
+            [
+                ffmpeg_exe, "-y", *inputs, "-filter_complex", fc,
+                "-map", "[vout]", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", merged_no_subs,
+            ],
+            capture_output=True, text=True,
+        )
+        if r_m.returncode != 0 or not os.path.exists(merged_no_subs):
+            concat_txt = os.path.join(norm_dir, "concat.txt")
+            with open(concat_txt, "w", encoding="utf-8") as f:
+                for s in norm_clips:
+                    f.write(f"file '{os.path.abspath(s).replace(chr(92), '/')}'\n")
+            subprocess.run([ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", concat_txt, "-c", "copy", merged_no_subs], capture_output=True, check=True)
+    else:
+        import shutil
+        shutil.copy2(norm_clips[0], merged_no_subs)
+
+    # Extract merged Flow audio for Whisper caption sync + normalize output audio
+    merged_wav = os.path.join(norm_dir, "flow_merged.wav")
+    subprocess.run([ffmpeg_exe, "-y", "-i", merged_no_subs, "-ac", "1", "-ar", "16000", merged_wav], capture_output=True, check=True)
+
+    words = align_fn(merged_wav, spoken_script) if align_fn else []
+    os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
+
+    ass_filter = ""
+    if words:
+        ass_path = os.path.join(norm_dir, "captions.ass")
+        write_kinetic_ass_subtitles(words, ass_path)
+        ass_esc = os.path.abspath(ass_path).replace("\\", "/").replace(":", "\\:")
+        ass_filter = f"ass='{ass_esc}'"
+
+    use_logo = bool(logo_path and os.path.exists(logo_path) and logo_position != "none")
+    cmd_final = [ffmpeg_exe, "-y", "-i", merged_no_subs]
+
+    if use_logo:
+        badge_png = os.path.join(norm_dir, "channel_badge.png")
+        prepare_opaque_logo_badge(logo_path, badge_png, size=logo_size, shape=logo_shape)
+        mx = max(0, min(400, int(logo_margin_x)))
+        my = max(0, min(600, int(logo_margin_y)))
+        pos_expr = {
+            "bottom_right": f"W-w-{mx}:H-h-{my}",
+            "bottom_left": f"{mx}:H-h-{my}",
+            "top_right": f"W-w-{mx}:{my}",
+            "top_left": f"{mx}:{my}",
+        }.get(logo_position, f"W-w-{mx}:H-h-{my}")
+
+        cmd_final.extend(["-i", badge_png])
+        if ass_filter:
+            fc_final = f"[0:v]{ass_filter}[subv];[subv][1:v]overlay={pos_expr}:format=auto[outv]"
+        else:
+            fc_final = f"[0:v][1:v]overlay={pos_expr}:format=auto[outv]"
+        cmd_final.extend(["-filter_complex", fc_final, "-map", "[outv]", "-map", "0:a"])
+    elif ass_filter:
+        cmd_final.extend(["-vf", ass_filter])
+
+    cmd_final.extend([
+        "-af", "loudnorm=I=-14.5:TP=-1.2:LRA=11",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out_mp4,
+    ])
+    res = subprocess.run(cmd_final, capture_output=True, text=True)
+    if res.returncode != 0 or not os.path.exists(out_mp4):
+        raise RuntimeError(f"FFmpeg final merge error: {(res.stderr or '')[-500:]}")
+
+    final_dur = round(_probe_duration(ffmpeg_exe, out_mp4), 2)
+    preview_jpg = out_mp4.replace(".mp4", "_preview.jpg")
+    step = max(0.5, max(2.0, final_dur) / 6.2)
+    subprocess.run([ffmpeg_exe, "-y", "-i", out_mp4, "-vf", f"fps=1/{step:.2f},scale=270:480,tile=6x1", "-frames:v", "1", preview_jpg], capture_output=True)
+
+    return {
+        "video_path": out_mp4,
+        "preview_jpg": preview_jpg if os.path.exists(preview_jpg) else None,
+        "duration": final_dur,
+        "size_mb": round(os.path.getsize(out_mp4) / (1024 * 1024), 2),
+        "used_flow_clips": len(norm_clips),
+        "total_clips": len(norm_clips),
+        "ordered_files": raw_names,
+        "transcript_text": " ".join(w["word"] for w in words if w.get("word")),
     }

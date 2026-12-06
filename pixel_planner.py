@@ -67,20 +67,15 @@ def extract_script_parts(raw_input: str, title_override: str = "") -> Dict[str, 
 
 
 def _choose_clip_count(spoken_script: str, forced_budget: Optional[str] = None) -> int:
+    """Divides script cleanly into ~10-second Flow scenes (~25 spoken words per 10s clip -> ~6 scenes/min)."""
     if forced_budget == "ultra_saver":
         return 4
     if forced_budget == "balanced":
         return 6
     if forced_budget == "cinematic":
         return 8
-    words = len(spoken_script.split())
-    if words <= 75:
-        return 4
-    if words <= 145:
-        return 5
-    if words <= 230:
-        return 6
-    return 8
+    words = max(1, len(spoken_script.split()))
+    return max(2, min(8, round(words / 25.0)))
 
 
 def _split_into_beats(script_text: str, target_clips: int) -> List[Dict[str, Any]]:
@@ -150,6 +145,22 @@ def _infer_era_profile(script_text: str) -> Dict[str, str]:
             "support_role": "low-poly passengers bundled in winter coats beside wooden lifeboat davits",
             "props": "glowing brass telegraph dial, giant low-poly blue iceberg, hanging lantern",
             "sfx_mood": "ocean swells, iron groan, ship bell",
+        }
+    if any(k in t for k in ("hitler", "nazi", "third reich", "bunker", "berlin", "wehrmacht", "stalingrad", "normandy", "d-day", "churchill", "world war 2", "ww2", "wwii")):
+        return {
+            "era": "dark moody low-poly 3D 1940s European war-room bunker with single hanging overhead spotlight, weathered oak map table, concrete pillars, and dim ember embers",
+            "lead_role": "1940s authoritarian leader / commander in chunky low-poly olive-grey military double-breasted tunic, dark boots, peaked officer cap, and stern expressive painted face",
+            "support_role": "shadowy low-poly 1940s staff officers and soldiers in dark greatcoats with glowing white eyes whispering behind war map",
+            "props": "glowing illuminated European war map, wooden chess-piece tank markers, crackling brass field radio, red tactical dispatch folder",
+            "sfx_mood": "distant air-raid rumble, heavy boot steps, radio static",
+        }
+    if any(k in t for k in ("napoleon", "waterloo", "bonaparte", "french", "emperor", "austerlitz")):
+        return {
+            "era": "dark smoky low-poly 3D 19th-century European war tent & cannon battlefield under dramatic cold blue-gold spotlight",
+            "lead_role": "Emperor Napoleon in chunky low-poly navy coat with red lapels, white waistcoat, black boots, and iconic black bicorne hat",
+            "support_role": "shadowy low-poly imperial guards in tall bearskin shakos lurking along candlelit tent edge",
+            "props": "glowing brass telescope, parchment battle map, gleaming low-poly cavalry saber, warm lantern",
+            "sfx_mood": "distant cannon thunder, horse hooves, wind",
         }
     if any(k in t for k in ("hiroshima", "nagasaki", "atomic", "truman", "1945", "radiation")):
         return {
@@ -238,6 +249,77 @@ def _research_internet_era_brief(title: str, script_text: str) -> str:
     return ""
 
 
+def build_master_style_header(era: Dict[str, str], upgrade_boost: str = "") -> str:
+    """
+    Creates the locked Character + Animation Style + Environment/Interaction header
+    prepended to the top of EVERY scene prompt in a Short so character appearance never drifts.
+    """
+    return (
+        f"[ANIMATION STYLE LOCK: {RETRO_3D_STYLE_ANCHOR}.]\n"
+        f"[CHARACTER LOCK (KEEP 100% IDENTICAL IN EVERY SCENE): Primary character is {era['lead_role']} "
+        f"(trapezoidal boxy head, black-outlined cartoon eyes, pink rosy cheek ovals, blocky shoulders and limbs). "
+        f"Secondary figures: {era['support_role']}.]\n"
+        f"[ENVIRONMENT & INTERACTION LOCK: {era['era']}. Characters visibly hold, reach for, point at, or react with "
+        f"{era['props']} under dramatic dark stage spotlighting.{upgrade_boost}]"
+    )
+
+
+def _format_scene_prompt(master_brief: str, clip_index: int, scene_action: str, prev_context: str = "") -> str:
+    """Formats a self-contained Flow prompt keeping locked style/character/env + optional rolling continuity."""
+    parts = []
+    clean_brief = (master_brief or "").strip()
+    if clean_brief:
+        parts.append(clean_brief)
+    clean_prev = (prev_context or "").strip()
+    if clean_prev:
+        parts.append(clean_prev)
+    parts.append(f"[SCENE {clip_index} (10s) ACTION & AUDIO]: {scene_action}")
+    return "\n\n".join(parts)
+
+
+def apply_master_brief(clips: List[Dict[str, Any]], master_brief: str) -> List[Dict[str, Any]]:
+    """Prepends master_brief cleanly to the top of every clip's scene prompt while keeping prev_context."""
+    out = []
+    for c in clips:
+        scene_body = c.get("scene_action") or c.get("flow_prompt", "")
+        prev_ctx = c.get("prev_context") or ""
+        prompt = _format_scene_prompt(master_brief, c["clip_index"], scene_body, prev_context=prev_ctx)
+        out.append({**c, "flow_prompt": prompt})
+    return out
+
+
+def _live_interaction_for_beat(idx: int, total: int, spoken: str, era: Dict[str, str]) -> str:
+    """Generates lively, tactile character + environment physical interactions for 8-second scenes."""
+    t = spoken.lower()
+    props = era.get("props", "historical artifacts")
+    if idx == 0:
+        return (
+            f"Character strides forward under overhead spotlight, turns toward camera with raised hand, "
+            f"and reaches out toward floating glowing {props} while shadows shift dynamically across the room."
+        )
+    if idx == total - 1:
+        return (
+            f"Character stands amidst echoing chamber shadows, slowly lowers head or raises gaze toward camera "
+            f"as spotlight narrows and background {props} tremble/fade into dark mist."
+        )
+    if any(k in t for k in ("attack", "stabbed", "explosion", "struck", "war", "chaos", "killed", "tore", "vanished", "dagger", "flashed", "sunk")):
+        return (
+            f"High-energy physical action: shadowy figures lunge inward, {props} slam or flash brightly with sparks/debris, "
+            f"character recoils dynamically with wide shocked eyes and raised arms."
+        )
+    if any(k in t for k in ("warning", "radio", "letter", "law", "reformed", "calendar", "crowd", "furious", "secret", "fear", "king")):
+        return (
+            f"Character leans over wooden table/podium actively grabbing and flipping {props}, gesturing emphatically "
+            f"while background silhouettes whisper and step closer through volumetric dust."
+        )
+    actions = [
+        f"Character walks briskly along architectural backdrop pointing at and inspecting glowing {props} with lively head turns.",
+        f"Character picks up {props} with both chunky hands, tilting it under warm spotlight while reacting expressively.",
+        f"Character turns between foreground {props} and looming background figures, moving arms naturally mid-explanation.",
+    ]
+    return actions[idx % len(actions)]
+
+
 def _heuristic_plan(
     title: str,
     spoken_script: str,
@@ -256,34 +338,39 @@ def _heuristic_plan(
             f"richer painted face expression, stronger visual prop storytelling. {enhance_note}".strip()
         )
 
-    # CHARACTER ONLY (ZERO ENVIRONMENT) matching SkinDeep / Counter-Strike retro low-poly 3D style!
-    char_sheet_prompt = (
-        f"Single retro PS1 / Counter-Strike 1.6 style low-poly 3D animated character design ONLY on a clean solid dark slate studio background "
-        f"(NO environment, NO room, NO scenery, ONLY the isolated character). "
-        f"Subject: {era['lead_role']}. "
-        f"Exact style: chunky faceted low-poly 3D geometric figure, slightly trapezoidal boxy head, crisp low-res retro painted face texture "
-        f"with bold black-outlined cartoon eyes, expressive eyebrows, subtle warm pink oval blush on cheeks, simple expressive mouth, "
-        f"chunky faceted hair/headwear, rounded blocky shoulders, cylindrical-block arms and chunky hands. "
-        f"Full-body standing front-facing and 3/4 view turnaround on dark studio background.{upgrade_boost} Zero text, zero environment."
-    )
+    master_brief = build_master_style_header(era, upgrade_boost=upgrade_boost)
+    char_sheet_prompt = master_brief  # Backward compatibility
 
     flow_clips = []
+    prev_live_act = ""
+    prev_spoken = ""
     for i, b in enumerate(beats):
         cam = _camera_for_beat(i, len(beats), b["spoken_text"])
-        prompt = (
-            f"{RETRO_3D_STYLE_ANCHOR}. "
-            f"Setting: {era['era']}. "
-            f"Key Props: {era['props']}. "
-            f"Camera & Action: {cam}. Using the exact uploaded retro 3D character, animate them expressively acting out: "
-            f"\"{b['spoken_text'][:175]}\" while physically interacting with glowing retro 3D objects in the scene.{upgrade_boost}"
+        live_act = _live_interaction_for_beat(i, len(beats), b["spoken_text"], era)
+        prev_context = ""
+        if i > 0:
+            prev_context = (
+                f"[PREVIOUS SCENE {i} CONTINUITY — VISUAL CONTEXT ONLY, DO NOT RE-GENERATE OR RE-NARRATE SCENE {i}: "
+                f"In Scene {i}, the narrator just covered \"{prev_spoken[:160]}\" while {prev_live_act} "
+                f"Maintain 100% identical character appearance, face, outfit, lighting, and location, "
+                f"continuing seamlessly from that exact moment into Scene {i + 1}.]"
+            )
+        scene_action = (
+            f"Camera: {cam}. Live Action: {live_act} "
+            f"Spoken Voiceover (10s clear documentary narrator speaking naturally with real pauses): \"{b['spoken_text'][:260]}\". "
+            f"Audio SFX: subtle realistic {era['sfx_mood']} synced to movement."
         )
         flow_clips.append({
             "clip_index": i + 1,
             "spoken_text": b["spoken_text"],
             "camera": cam,
-            "flow_prompt": prompt,
+            "prev_context": prev_context,
+            "scene_action": scene_action,
+            "flow_prompt": _format_scene_prompt(master_brief, i + 1, scene_action, prev_context=prev_context),
             "sfx_hint": era["sfx_mood"],
         })
+        prev_live_act = live_act
+        prev_spoken = b["spoken_text"]
 
     seo = generate_youtube_metadata(title, spoken_script)
     return {
@@ -291,10 +378,13 @@ def _heuristic_plan(
         "spoken_script": spoken_script,
         "era_summary": era["era"],
         "research_notes": "",
+        "master_brief": master_brief,
+        "character_lock": era["lead_role"],
+        "env_lock": era["era"],
         "character_sheet_prompt": char_sheet_prompt,
         "clips": flow_clips,
         "attempt": attempt,
-        "estimated_flow_credits": len(flow_clips) * 24,  # 9:16 1x Video on Flow
+        "estimated_flow_credits": len(flow_clips) * 15,  # Omni 1.1 Flash (15 credits per 8s 720p 9:16 x1 clip)
         "llm_tokens_used": 0,
         "seo": seo,
     }
@@ -369,41 +459,113 @@ def plan_pixel_video(
     return base
 
 
-def generate_youtube_metadata(title_hint: str, script_text: str) -> Dict[str, Any]:
+def _make_curiosity_question_title(subject_hook: str, script_text: str) -> str:
+    """Turns a historical topic/hook into a punchy curiosity-gap question title (< 88 chars)."""
+    s = re.sub(r"\s+", " ", (subject_hook or "").strip()).strip(" .,-:;!?")
+    if not s:
+        s = "Something Strange Happened in History"
+    # Strip trailing filler "#shorts" before rewriting
+    s = re.sub(r"\s*#shorts\b", "", s, flags=re.I).strip()
+
+    # If already a strong question, keep it concise
+    if "?" in (subject_hook or ""):
+        base = s + "?"
+    else:
+        # Keep the opening setup tight (first clause or <= 52 chars) so question tail fits cleanly
+        words = s.split()
+        if len(words) > 8:
+            s = " ".join(words[:8]).rstrip(" ,;:-")
+        low = (script_text or s).lower()
+        if any(k in low for k in ("secret", "hidden", "conspiracy", "mystery", "disappeared", "vanished")):
+            tail = "... Wait, What Was the Real Secret?"
+        elif any(k in low for k in ("war", "bunker", "betrayed", "killed", "died", "collapsed", "sank", "attack")):
+            tail = "... Wait, What Happened Next?"
+        elif any(k in low for k in ("mistake", "ban", "law", "stupid", "weird", "absurd", "chaos")):
+            tail = "... Why Did It Backfire So Badly?"
+        else:
+            tail = "... But What Really Happened?"
+        base = f"{s}{tail}"
+
+    if len(base) > 88:
+        base = base[:85].rsplit(" ", 1)[0].rstrip(" ,;:-") + "?"
+    return base if len(base) > 82 else f"{base} #Shorts"
+
+
+def generate_youtube_metadata(
+    title_hint: str,
+    script_text: str,
+    research_notes: str = "",
+    fetch_web: bool = True,
+) -> Dict[str, Any]:
     clean_hint = re.sub(r"[^a-zA-Z0-9\s':,\-!?]", "", (title_hint or "").strip())
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", script_text.strip()) if s.strip()]
-    first_line = sentences[0] if sentences else script_text.strip()[:120]
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", (script_text or "").strip()) if s.strip()]
+    first_line = sentences[0] if sentences else (script_text or "").strip()[:120]
     last_line = sentences[-1] if len(sentences) > 1 else ""
     if not clean_hint:
         clean_hint = first_line[:74].rstrip(" ,;:")
 
-    if len(clean_hint) <= 88:
-        yt_title = clean_hint if "#shorts" in clean_hint.lower() else f"{clean_hint} #Shorts"
-    else:
-        yt_title = clean_hint[:85].rsplit(" ", 1)[0] + " #Shorts"
+    web_summary = (research_notes or "").strip()
+    if fetch_web and not web_summary and (clean_hint or first_line):
+        web_summary = _research_internet_era_brief(clean_hint or first_line[:60], script_text or clean_hint)
 
-    words = [w.lower() for w in re.findall(r"\b[a-zA-Z]{4,}\b", script_text)]
+    yt_title = _make_curiosity_question_title(clean_hint, script_text)
+
+    words = [w.lower() for w in re.findall(r"\b[a-zA-Z]{4,}\b", f"{script_text} {web_summary}")]
     freq: Dict[str, int] = {}
-    stop = {"that", "this", "with", "from", "they", "were", "have", "been", "into", "when", "what", "about", "there", "their", "more", "than", "then", "also", "even", "much", "just", "over", "would", "could", "after", "became", "against", "between", "people"}
+    stop = {
+        "that", "this", "with", "from", "they", "were", "have", "been", "into", "when", "what",
+        "about", "there", "their", "more", "than", "then", "also", "even", "much", "just", "over",
+        "would", "could", "after", "became", "against", "between", "people", "happened", "history",
+    }
     for w in words:
         if w not in stop:
             freq[w] = freq.get(w, 0) + 1
     top_kw = [k for k, _ in sorted(freq.items(), key=lambda kv: -kv[1])[:8]]
 
+    # Optional Gemini upgrade only when real Developer API key (AIza...) is configured
+    if GEMINI_API_KEY and GEMINI_API_KEY.startswith("AIza"):
+        try:
+            from google import genai
+            client = genai.Client(api_key=GEMINI_API_KEY)
+            prompt = (
+                f"Create a viral YouTube Shorts question-style title (under 80 chars, curiosity-gap like 'X happened... Wait, what happened next?') "
+                f"and an engaging 3-paragraph description based on this script and web summary.\n"
+                f"Hint: {clean_hint}\nWeb Facts: {web_summary[:350]}\nScript: {script_text[:700]}\n"
+                f'Return STRICT JSON ONLY: {{"youtube_title":"...","description":"..."}}'
+            )
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+                config={"response_mime_type": "application/json", "temperature": 0.6, "max_output_tokens": 400},
+            )
+            gdata = json.loads((resp.text or "").strip())
+            if isinstance(gdata.get("youtube_title"), str) and len(gdata["youtube_title"]) > 8:
+                yt_title = gdata["youtube_title"].strip()
+            if isinstance(gdata.get("description"), str) and len(gdata["description"]) > 20:
+                tags = ["history", "historyshorts", "didyouknow", "retro3d", "timeriddles", "shorts"] + top_kw
+                return {"youtube_title": yt_title, "description": gdata["description"].strip(), "tags": tags[:15], "research_notes": web_summary}
+        except Exception:
+            pass
+
     mid_summary = " ".join(sentences[1:4]) if len(sentences) > 3 else " ".join(sentences[1:])
-    tags = ["history", "retro3d", "lowpoly", "animatedhistory", "timeriddles", "shorts"] + top_kw
-    desc_parts = [f"{clean_hint}", "", first_line]
+    tags = ["history", "historyshorts", "didyouknow", "retro3d", "timeriddles", "shorts"] + top_kw
+    desc_parts = [yt_title]
+    if first_line:
+        desc_parts.extend(["", first_line])
     if mid_summary:
         desc_parts.extend(["", mid_summary])
+    if web_summary:
+        desc_parts.extend(["", f"Historical Background (Web Research): {web_summary}"])
     if last_line and last_line not in mid_summary and last_line != first_line:
-        desc_parts.extend(["", f"What do you think? {last_line}"])
+        desc_parts.extend(["", f"Wait — what do you think about what happened here? {last_line}"])
     desc_parts.extend([
         "",
-        "Retro 3D Animated History by Time Riddles.",
-        "#History #Retro3D #LowPoly #AnimatedHistory #TimeRiddles #Shorts #" + " #".join(top_kw[:5]),
+        "Subscribe to Time Riddles for more wild true history stories!",
+        "#History #HistoryShorts #DidYouKnow #Retro3D #TimeRiddles #Shorts " + " ".join(f"#{k}" for k in top_kw[:5]),
     ])
     return {
         "youtube_title": yt_title,
         "description": "\n".join(desc_parts),
         "tags": tags[:15],
+        "research_notes": web_summary,
     }
