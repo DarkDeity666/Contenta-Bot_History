@@ -98,7 +98,8 @@ def upload_short_to_youtube(
     description: str, 
     tags: Optional[list] = None, 
     schedule_delay_hours: int = 0,
-    privacy_status: str = "public"
+    privacy_status: str = "public",
+    thumbnail_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Uploads a video to YouTube with SEO metadata and scheduling."""
     try:
@@ -107,21 +108,20 @@ def upload_short_to_youtube(
 
         youtube = get_authenticated_service(interactive=False)
         if not youtube:
-            print("[*] SIMULATION MODE: Video ready for upload.")
-            sim_id = f"SIMULATED_ID_{datetime.now().strftime('%Y%m%d%H%M%S')}"
-            return {"success": True, "video_id": sim_id, "url": f"https://youtube.com/shorts/{sim_id}"}
+            return {"success": False, "error": "YouTube channel not connected or token expired. Click 'Connect YouTube Channel' first."}
 
         # YouTube SEO & Hashtags for high discovery
-        if "#Shorts" not in title:
-            clean_t = title[:82].rsplit(' ', 1)[0] if len(title) > 85 else title
+        if "#shorts" not in title.lower():
+            clean_t = title[:88].rsplit(' ', 1)[0] if len(title) > 90 else title
             title = f"{clean_t} #Shorts"
-            
-        if tags is None:
-            tags = ["History", "Shorts", "HistoricalFacts", "BizarreHistory", "UntoldHistory", "Documentary"]
 
-        full_description = f"{description}\n\n" \
-                           "🔔 Subscribe for daily obscure history facts!\n\n" \
-                           "#History #Shorts #HistoricalFacts #DidYouKnow #AncientHistory #UntoldStories"
+        if tags is None:
+            tags = ["History", "PixelArt", "Shorts", "HistoricalFacts", "AnimatedHistory"]
+
+        if "#shorts" in (description or "").lower():
+            full_description = description.strip()
+        else:
+            full_description = f"{description}\n\n#History #PixelArt #AnimatedHistory #Shorts"
 
         valid_privacy = privacy_status.lower() if privacy_status.lower() in ["public", "private", "unlisted"] else "public"
 
@@ -157,10 +157,26 @@ def upload_short_to_youtube(
 
         video_id = response.get("id")
         print(f"[+] Video uploaded successfully! YouTube URL: https://youtube.com/shorts/{video_id}")
+
+        thumb_uploaded = False
+        thumb_warning = ""
+        if thumbnail_path and os.path.exists(thumbnail_path):
+            try:
+                mime = "image/png" if thumbnail_path.lower().endswith(".png") else "image/jpeg"
+                thumb_media = MediaFileUpload(thumbnail_path, mimetype=mime)
+                youtube.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
+                thumb_uploaded = True
+                print(f"[+] Uploaded custom thumbnail for {video_id}: {thumbnail_path}")
+            except Exception as te:
+                thumb_warning = f"Video uploaded, but custom thumbnail failed ({te})"
+                print(f"[!] {thumb_warning}")
+
         return {
-            "success": True, 
-            "video_id": video_id, 
-            "url": f"https://youtube.com/shorts/{video_id}"
+            "success": True,
+            "video_id": video_id,
+            "url": f"https://youtube.com/shorts/{video_id}",
+            "thumbnail_uploaded": thumb_uploaded,
+            "thumbnail_warning": thumb_warning,
         }
     except Exception as e:
         error_msg = str(e)

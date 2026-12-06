@@ -75,9 +75,9 @@ $RECYCLE.BIN/
 *.swp
 *.swo
 
-# --- 8. REMOTION / THREE.JS 3D STUDIO ---
-.remotion/
-studio3d/node_modules/
+# --- 8. BROWSER FLOW PROFILES & TEMP ---
+.flow_profiles/
+scratch/
 studio3d/.remotion/
 studio3d/out/
 scratch/remotion-tmp/
